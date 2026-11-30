@@ -15,31 +15,84 @@
     <!-- Custom Modular CSS -->
     <link rel="stylesheet" href="css/style.css" />
 </head>
-<body class="bg-slate-900 text-slate-100 flex flex-col md:flex-row h-[100dvh] overflow-hidden">
+<body class="bg-[#0b111d] text-slate-100 flex flex-col h-[100dvh] overflow-hidden">
 
-    <!-- Sidebar Panel -->
-    <div id="sidebar-panel" class="hidden md:flex w-full md:w-[410px] lg:w-[420px] bg-slate-800 md:border-r border-slate-700 flex-1 md:flex-none md:h-full flex-col z-20 shadow-2xl min-h-0 overflow-hidden">
-        <!-- Header -->
+    <!-- Top Compact GIS Header -->
+    <header id="top-gis-header" class="h-12 bg-[#0a0f1a] border-b border-slate-800/90 px-2.5 sm:px-3.5 flex items-center justify-between gap-2 flex-shrink-0 z-[940]">
+        <div class="flex items-center gap-2 min-w-0">
+            <button type="button" id="btn-toggle-workspace-drawer" onclick="toggleWorkspaceDrawer()" title="Buka / Tutup Menu Data, Input &amp; KMZ" class="hidden md:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-slate-800/90 hover:bg-slate-700 text-slate-200 border border-slate-700/80 text-xs font-semibold transition flex-shrink-0">
+                <i class="fa-solid fa-bars"></i>
+                <span class="hidden lg:inline">Menu</span>
+            </button>
+            <div class="w-8 h-8 rounded-lg bg-blue-600 flex items-center justify-center text-white font-bold shadow flex-shrink-0">
+                <i class="fa-solid fa-network-wired text-sm"></i>
+            </div>
+            <div class="min-w-0">
+                <h1 class="font-bold text-xs sm:text-sm leading-tight text-white truncate">FO Network Mapper</h1>
+                <p class="hidden sm:block text-[10px] text-slate-400 truncate">GIS Jalur Kabel FO &amp; Titik Closure</p>
+            </div>
+            <!-- Desktop Quick Shortcuts -->
+            <div class="hidden xl:flex items-center gap-1 ml-2 pl-2.5 border-l border-slate-800">
+                <button type="button" onclick="openWorkspaceDrawer('tab-list')" class="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-800/80 hover:bg-slate-700 text-slate-200 border border-slate-700/70 transition flex items-center gap-1.5">
+                    <i class="fa-solid fa-list-ul text-emerald-400"></i>
+                    <span>Data (<span id="top-count-badge">0</span>)</span>
+                </button>
+                <button type="button" id="top-nav-input" onclick="openWorkspaceDrawer('tab-input')" class="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-800/80 hover:bg-slate-700 text-slate-200 border border-slate-700/70 transition flex items-center gap-1.5">
+                    <i class="fa-solid fa-plus-circle text-sky-400"></i>
+                    <span>Input</span>
+                </button>
+                <button type="button" onclick="openWorkspaceDrawer('tab-export')" class="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-800/80 hover:bg-slate-700 text-slate-200 border border-slate-700/70 transition flex items-center gap-1.5">
+                    <i class="fa-solid fa-file-import text-blue-400"></i>
+                    <span>KMZ / File</span>
+                </button>
+            </div>
+        </div>
+
+        <div class="flex items-center gap-1.5 sm:gap-2 flex-shrink-0">
+            <div id="map-auth-pill"></div>
+            <div id="cloud-sync-pill-container"></div>
+            <button type="button" onclick="openActivityLogModal()" title="Riwayat Log &amp; Audit Perubahan Jaringan" class="hidden md:inline-flex px-2 py-1.5 rounded-xl text-xs font-semibold bg-slate-800/90 hover:bg-slate-700 text-amber-300 border border-slate-700/80 items-center gap-1 transition">
+                <i class="fa-solid fa-clock-rotate-left"></i>
+                <span class="hidden lg:inline">Log</span>
+            </button>
+            <button type="button" onclick="openTutorialModal()" title="Panduan &amp; Pengertian Tools" class="px-2 sm:px-2.5 py-1.5 rounded-xl text-[11px] sm:text-xs font-semibold bg-slate-800/90 hover:bg-slate-700 text-blue-300 border border-slate-700/80 flex items-center gap-1.5 transition">
+                <i class="fa-solid fa-circle-question"></i>
+                <span class="hidden lg:inline">Panduan</span>
+            </button>
+            <button type="button" id="btn-open-layer-controller" onclick="toggleLayerController()" title="Buka / Tutup Layer Controller" class="px-2.5 py-1.5 rounded-xl text-[11px] sm:text-xs font-bold bg-blue-600 text-white border border-blue-400 shadow flex items-center gap-1.5 transition">
+                <i class="fa-solid fa-layer-group"></i>
+                <span class="hidden sm:inline">Layer</span>
+                <span id="lc-open-btn-badge" class="px-1.5 py-0.2 rounded-full text-[10px] font-mono bg-black/30 text-white">0</span>
+            </button>
+        </div>
+    </header>
+
+    <!-- Main Workspace Container (Full-Canvas Map + On-Demand Left Drawer + Floating Right Layer Controller) -->
+    <div id="main-workspace" class="flex-1 relative flex min-h-0 overflow-hidden">
+
+    <!-- Slide-Over Workspace Drawer (Menu Data, Input Titik/FO & KMZ) -->
+    <div id="sidebar-panel" class="hidden w-full md:w-[395px] lg:w-[410px] md:absolute md:top-2.5 md:bottom-2.5 md:left-2.5 md:rounded-xl md:border md:border-slate-700/85 bg-slate-800/98 backdrop-blur-md flex-1 md:flex-none flex-col z-[930] shadow-2xl min-h-0 overflow-hidden">
+        <!-- Header Drawer -->
         <div class="p-2.5 sm:p-3 bg-slate-900 border-b border-slate-700 space-y-2 flex-shrink-0">
             <div class="flex items-center justify-between gap-2">
                 <div class="flex items-center gap-2 min-w-0">
-                    <div class="w-8 h-8 rounded-lg bg-blue-600 flex items-center justify-center text-white font-bold shadow flex-shrink-0">
-                        <i class="fa-solid fa-network-wired text-sm"></i>
-                    </div>
+                    <span class="w-7 h-7 rounded-lg bg-blue-600/20 border border-blue-500/40 flex items-center justify-center text-blue-400 flex-shrink-0">
+                        <i class="fa-solid fa-sliders text-xs"></i>
+                    </span>
                     <div class="min-w-0">
-                        <h1 class="font-bold text-sm leading-tight text-white truncate">FO Network Mapper</h1>
-                        <p class="text-[10px] text-slate-400 truncate">GIS Jalur Kabel FO & Titik Closure</p>
+                        <h2 class="font-bold text-xs sm:text-sm leading-tight text-white truncate">Panel Data &amp; Input FO</h2>
+                        <p class="text-[10px] text-slate-400 truncate">Kelola titik, jalur kabel, &amp; import KMZ</p>
                     </div>
                 </div>
                 <div class="flex items-center gap-1 flex-shrink-0">
                     <button onclick="openActivityLogModal()" title="Riwayat Log & Audit Perubahan Jaringan" class="text-[11px] sm:text-xs text-amber-400 hover:text-amber-300 px-2 py-1 rounded border border-amber-900/50 hover:bg-amber-950/40 flex items-center gap-1 font-medium transition">
                         <i class="fa-solid fa-clock-rotate-left"></i> <span class="hidden sm:inline">Log</span>
                     </button>
-                    <button onclick="openTutorialModal()" title="Panduan & Tutorial Penggunaan" class="text-[11px] sm:text-xs text-blue-400 hover:text-blue-300 px-2 py-1 rounded border border-blue-900/50 hover:bg-blue-950/40 flex items-center gap-1 font-medium transition">
-                        <i class="fa-solid fa-circle-question"></i> <span class="hidden sm:inline">Panduan</span>
-                    </button>
                     <button id="btn-reset-database" onclick="clearAllData()" title="Reset Semua Data (Super Admin)" class="text-[11px] sm:text-xs text-red-400 hover:text-red-300 px-2 py-1 rounded border border-red-900/50 hover:bg-red-950/40 flex items-center gap-1">
                         <i class="fa-solid fa-trash-can"></i> <span class="hidden sm:inline">Reset</span>
+                    </button>
+                    <button type="button" id="btn-close-workspace-drawer" onclick="closeWorkspaceDrawer()" title="Tutup Panel" class="hidden md:inline-flex items-center justify-center w-7 h-7 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white border border-slate-700 transition">
+                        <i class="fa-solid fa-xmark text-sm"></i>
                     </button>
                 </div>
             </div>
@@ -511,14 +564,8 @@
 
     <!-- Map Container -->
     <div id="map-panel" class="flex flex-1 relative min-h-0 h-full overflow-hidden">
-        <!-- Floating Map Quick Tools (Aman dari tombol Zoom kiri & Layer kanan pada HP) -->
-        <div class="absolute top-2.5 left-[54px] right-[62px] md:left-auto md:right-14 z-[400] flex flex-wrap items-center justify-end gap-1 sm:gap-2 pointer-events-none">
-            <button onclick="openTutorialModal()" title="Panduan & Pengertian Tools" class="pointer-events-auto px-2 sm:px-2.5 py-1.5 rounded-xl text-[11px] sm:text-xs font-semibold bg-blue-600/90 hover:bg-blue-500 text-white border border-blue-400/40 shadow-lg backdrop-blur flex items-center gap-1.5 transition">
-                <i class="fa-solid fa-circle-question"></i>
-                <span class="hidden sm:inline">Panduan</span>
-            </button>
-            <div id="map-auth-pill" class="pointer-events-auto"></div>
-            <div id="cloud-sync-pill-container" class="pointer-events-auto"></div>
+        <!-- Floating Map Quick GIS Tools (Posisi kiri setelah tombol Zoom, bebas dari Layer Controller kanan) -->
+        <div class="absolute top-2.5 left-14 right-3 z-[400] flex flex-wrap items-center justify-start gap-1.5 sm:gap-2 pointer-events-none">
             <button id="btn-toggle-snap-node" onclick="toggleSnapToNode()" title="Auto-Snap: Otomatis sambungkan kabel jika dekat titik gedung (radius 45m)" class="pointer-events-auto px-2 sm:px-2.5 py-1.5 rounded-xl text-[11px] sm:text-xs font-semibold bg-emerald-600 text-white border border-emerald-500 shadow-lg flex items-center gap-1 transition">
                 <i class="fa-solid fa-magnet text-emerald-200"></i> <span class="hidden sm:inline">Snap: <b>ON</b></span><span class="sm:hidden font-bold">Snap</span>
             </button>
@@ -531,6 +578,75 @@
             <button id="btn-gps-my-location" onclick="getUserLocation(true)" title="Deteksi posisi GPS saya saat ini" class="pointer-events-auto w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-slate-800/90 hover:bg-slate-700 text-slate-200 border border-slate-700/80 shadow-lg backdrop-blur flex items-center justify-center text-sm transition">
                 <i class="fa-solid fa-location-crosshairs text-blue-400"></i>
             </button>
+        </div>
+
+        <!-- Backdrop Layer Controller Khusus Mobile -->
+        <div id="layer-controller-mobile-backdrop" onclick="closeLayerController()" class="hidden md:hidden fixed inset-0 bg-black/55 z-[950]"></div>
+
+        <!-- Floating Layer Controller Panel (Desktop/Tablet: Floating Kanan | Mobile: Bottom Sheet) -->
+        <aside id="layer-controller-panel" aria-label="Layer Controller" class="hidden flex-col absolute top-3 right-3 w-[335px] lg:w-[352px] max-h-[calc(100%-24px)] max-md:fixed max-md:inset-x-2 max-md:top-auto max-md:bottom-[64px] max-md:w-auto max-md:max-h-[72dvh] z-[960] rounded-xl max-md:rounded-2xl border border-slate-700/85 bg-[#0d1422]/96 backdrop-blur-md shadow-2xl overflow-hidden">
+            <!-- Header Sticky Layer Controller -->
+            <div class="bg-[#080d17] border-b border-slate-700/80 px-3.5 py-2.5 flex items-center justify-between gap-2 flex-shrink-0">
+                <div class="flex items-center gap-2.5 min-w-0">
+                    <span class="w-8 h-8 rounded-lg bg-blue-600/20 border border-blue-500/40 flex items-center justify-center text-blue-400 flex-shrink-0">
+                        <i class="fa-solid fa-layer-group text-sm"></i>
+                    </span>
+                    <div class="min-w-0">
+                        <h2 class="text-sm font-bold text-white leading-tight truncate">Layer Controller</h2>
+                        <p class="text-[11px] text-slate-400 leading-tight truncate">Layers, Filters &amp; Legend</p>
+                    </div>
+                </div>
+                <div class="flex items-center gap-1 flex-shrink-0">
+                    <button type="button" onclick="toggleLayerCompactMode()" title="Atur kerapatan tampilan panel" class="w-7 h-7 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 flex items-center justify-center transition">
+                        <i class="fa-solid fa-sliders text-xs"></i>
+                    </button>
+                    <button type="button" id="btn-close-layer-controller" onclick="closeLayerController()" title="Tutup Layer Controller" class="w-7 h-7 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 flex items-center justify-center transition">
+                        <i class="fa-solid fa-xmark text-base"></i>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Tabs Utama Layer Controller -->
+            <div class="bg-[#0a0f1a]/80 px-3 pt-2.5 pb-2 border-b border-slate-800 flex-shrink-0">
+                <div class="grid grid-cols-3 gap-1.5">
+                    <button type="button" id="lc-tab-btn-active" onclick="switchLayerControllerTab('active')" class="py-1.5 px-2 rounded-lg text-[11px] font-bold bg-blue-600 text-white shadow transition flex items-center justify-center gap-1">
+                        <span>Active Layers</span>
+                    </button>
+                    <button type="button" id="lc-tab-btn-filters" onclick="switchLayerControllerTab('filters')" class="py-1.5 px-2 rounded-lg text-[11px] font-semibold bg-[#131c2e] hover:bg-slate-800 text-slate-300 border border-slate-700/70 transition flex items-center justify-center gap-1">
+                        <span>Filters</span>
+                        <span id="lc-filter-tab-badge" class="hidden px-1.5 py-0.2 rounded-full text-[9px] font-bold bg-blue-500 text-white">0</span>
+                    </button>
+                    <button type="button" id="lc-tab-btn-legend" onclick="switchLayerControllerTab('legend')" class="py-1.5 px-2 rounded-lg text-[11px] font-semibold bg-[#131c2e] hover:bg-slate-800 text-slate-300 border border-slate-700/70 transition flex items-center justify-center gap-1">
+                        <span>Legend</span>
+                    </button>
+                </div>
+
+                <!-- Search Layer Box (Khusus Tab Active Layers) -->
+                <div id="lc-search-wrap" class="relative mt-2.5">
+                    <i class="fa-solid fa-magnifying-glass absolute left-3 top-2.5 text-xs text-slate-500 pointer-events-none"></i>
+                    <input type="text" id="lc-search-input" placeholder="Cari layer..." oninput="onLayerSearchInput(this.value)" class="w-full bg-[#131c2e] border border-slate-700/80 rounded-xl pl-8 pr-7 py-1.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-blue-500">
+                    <button type="button" onclick="clearLayerSearch()" title="Bersihkan pencarian" class="absolute right-2.5 top-2 text-slate-500 hover:text-slate-200 text-xs">
+                        <i class="fa-solid fa-xmark"></i>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Scrollable Content Layer Controller -->
+            <div id="lc-tab-body" class="flex-1 overflow-y-auto px-3 py-2.5 min-h-0"></div>
+        </aside>
+
+        <!-- Desktop Floating Drawing Banner (Muncul saat tarik kabel & drawer kiri tertutup) -->
+        <div id="desktop-drawing-banner" class="hidden fixed bottom-5 left-1/2 -translate-x-1/2 z-[900] bg-slate-900/95 border border-amber-500/70 rounded-2xl px-4 py-2.5 shadow-2xl backdrop-blur-md flex items-center gap-3 text-xs">
+            <span class="font-semibold text-amber-200 flex items-center gap-1.5">
+                <i class="fa-solid fa-route text-amber-400"></i>
+                <span>Klik peta/gedung untuk tarik kabel</span>
+                <span id="desktop-active-point-count" class="bg-amber-500/30 px-2 py-0.5 rounded font-bold text-amber-100">0 titik</span>
+            </span>
+            <div class="flex items-center gap-1.5 border-l border-slate-700 pl-3">
+                <button type="button" onclick="undoLastCablePoint()" class="bg-slate-700 hover:bg-slate-600 text-amber-300 px-2.5 py-1 rounded-lg font-semibold"><i class="fa-solid fa-rotate-left"></i> Undo</button>
+                <button type="button" onclick="cancelDrawingCable()" class="bg-red-900/80 hover:bg-red-800 text-red-200 px-2.5 py-1 rounded-lg font-semibold"><i class="fa-solid fa-ban"></i> Batal</button>
+                <button type="button" onclick="finishDrawingCable()" class="bg-emerald-600 hover:bg-emerald-500 text-white px-3 py-1 rounded-lg font-bold shadow"><i class="fa-solid fa-check"></i> Selesai</button>
+            </div>
         </div>
 
         <!-- Mobile Floating Mode & Drawing Controls di atas Peta (Khusus HP untuk Admin/Super Admin) -->
@@ -604,6 +720,7 @@
 
         <div id="map"></div>
     </div>
+    </div><!-- End #main-workspace -->
 
     <!-- Bottom Mobile Navigation Bar (Khusus HP < 768px) -->
     <nav id="mobile-bottom-nav" class="md:hidden flex-shrink-0 bg-slate-950 border-t border-slate-700 flex items-stretch h-14 z-30 select-none">
@@ -1471,6 +1588,7 @@
     <script src="js/activity-log.js"></script>
     <script src="js/cloud-sync.js"></script>
     <script src="js/kmz-import.js"></script>
+    <script src="js/layer-controller.js"></script>
     <script src="js/app.js"></script>
 </body>
 </html>

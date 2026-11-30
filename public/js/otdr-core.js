@@ -126,6 +126,7 @@ function renderOtdrFaultMarker(coord, cable, otdrMeter, direction, accountSlack)
     });
 
     otdrFaultMarker = L.marker(coord, { icon: faultIcon, zIndexOffset: 2000 }).addTo(map);
+    if (typeof window !== 'undefined') window.otdrFaultMarker = otdrFaultMarker;
 
     const dirText = direction === 'start' ? 'dari Titik Pangkal Awal' : 'dari Titik Ujung Akhir';
     const gmapsUrl = `https://www.google.com/maps/dir/?api=1&destination=${coord[0]},${coord[1]}`;
@@ -167,12 +168,16 @@ function renderOtdrFaultMarker(coord, cable, otdrMeter, direction, accountSlack)
         }
     }, 80);
     showToast(`🚨 Titik putus OTDR (${otdrMeter}m) berhasil ditandai di peta!`);
+    if (typeof window.applyMapLayerVisibility === 'function') window.applyMapLayerVisibility();
+    if (typeof window.renderLayerCountsOnly === 'function') window.renderLayerCountsOnly();
 }
 
 function clearOtdrFaultMarker() {
     if (otdrFaultMarker && map) {
         map.removeLayer(otdrFaultMarker);
         otdrFaultMarker = null;
+        if (typeof window !== 'undefined') window.otdrFaultMarker = null;
+        if (typeof window.renderLayerCountsOnly === 'function') window.renderLayerCountsOnly();
         showToast('Tanda titik putus OTDR dibersihkan.');
     }
 }

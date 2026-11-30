@@ -42,12 +42,15 @@ const map = L.map('map', {
     layers: [googleHybrid]
 });
 
-L.control.layers({
-    "Google Maps Satelit (Hybrid)": googleHybrid,
-    "Google Maps Jalan (Street)": googleStreets,
-    "Esri Satelit (Alternatif)": esriSatellite,
-    "OpenStreetMap": osmLayer
-}, null, { position: 'topright' }).addTo(map);
+if (typeof window !== 'undefined') {
+    window.map = map;
+    window.foBaseTileLayers = {
+        googleHybrid,
+        googleStreets,
+        esriSatellite,
+        osmLayer
+    };
+}
 
 // Pastikan ukuran peta terhitung dengan benar
 setTimeout(() => { map.invalidateSize(); }, 300);
@@ -159,6 +162,7 @@ let currentDataSubTab = 'cables'; // 'cables' | 'nodes' | 'buildings'
 let cableFilterSpec = 'ALL';
 let showEmptyBuildings = false;
 let activeMobilePanel = 'map'; // 'map' | 'panel'
+let isWorkspaceDrawerOpen = false; // Default tertutup agar peta menjadi area kerja utama (buka via tombol Menu / shortcut)
 let nodeGroupFilter = 'ALL';
 let nodeGroupSearch = '';
 let cableGroupSearch = '';
@@ -218,39 +222,79 @@ function filterCableGroup(spec) {
     updateUI();
 }
 
+function syncWorkspaceDrawerUI() {
+    const sidebar = document.getElementById('sidebar-panel');
+    const mapPanel = document.getElementById('map-panel');
+    const toggleBtn = document.getElementById('btn-toggle-workspace-drawer');
+    const isMobile = window.innerWidth < 768;
+
+    if (isMobile) {
+        if (activeMobilePanel === 'panel') {
+            if (sidebar) { sidebar.classList.remove('hidden'); sidebar.classList.add('flex'); }
+            if (mapPanel) { mapPanel.classList.add('hidden'); mapPanel.classList.remove('flex'); }
+        } else {
+            if (sidebar) { sidebar.classList.add('hidden'); sidebar.classList.remove('flex'); }
+            if (mapPanel) { mapPanel.classList.remove('hidden'); mapPanel.classList.add('flex'); }
+            setTimeout(() => {
+                if (typeof map !== 'undefined' && map) map.invalidateSize();
+            }, 60);
+        }
+    } else {
+        if (mapPanel) { mapPanel.classList.remove('hidden'); mapPanel.classList.add('flex'); }
+        if (sidebar) {
+            if (isWorkspaceDrawerOpen) {
+                sidebar.classList.remove('hidden');
+                sidebar.classList.add('flex');
+            } else {
+                sidebar.classList.add('hidden');
+                sidebar.classList.remove('flex');
+            }
+        }
+    }
+
+    if (toggleBtn) {
+        if (!isMobile && isWorkspaceDrawerOpen) {
+            toggleBtn.classList.add('bg-blue-600', 'text-white', 'border-blue-400');
+            toggleBtn.classList.remove('bg-slate-800/90', 'text-slate-200', 'border-slate-700/80');
+        } else {
+            toggleBtn.classList.remove('bg-blue-600', 'text-white', 'border-blue-400');
+            toggleBtn.classList.add('bg-slate-800/90', 'text-slate-200', 'border-slate-700/80');
+        }
+    }
+}
+
+function toggleWorkspaceDrawer() {
+    isWorkspaceDrawerOpen = !isWorkspaceDrawerOpen;
+    if (window.innerWidth < 768) {
+        activeMobilePanel = isWorkspaceDrawerOpen ? 'panel' : 'map';
+    }
+    syncWorkspaceDrawerUI();
+    updateMobileBottomNavUI();
+}
+
+function openWorkspaceDrawer(tabId = null) {
+    isWorkspaceDrawerOpen = true;
+    activeMobilePanel = 'panel';
+    syncWorkspaceDrawerUI();
+    if (tabId) switchTab(tabId);
+    updateMobileBottomNavUI(tabId);
+}
+
+function closeWorkspaceDrawer() {
+    isWorkspaceDrawerOpen = false;
+    activeMobilePanel = 'map';
+    syncWorkspaceDrawerUI();
+    updateMobileBottomNavUI();
+}
+
 function showMobilePanel(panel, tabId = null) {
     if (panel === 'tab-list' || panel === 'tab-input' || panel === 'tab-export' || panel === 'list' || panel === 'input' || panel === 'export') {
         tabId = panel.startsWith('tab-') ? panel : ('tab-' + panel);
         panel = 'panel';
     }
     activeMobilePanel = panel;
-    const sidebar = document.getElementById('sidebar-panel');
-    const mapPanel = document.getElementById('map-panel');
-
-    if (window.innerWidth < 768) {
-        if (panel === 'panel') {
-            if (sidebar) {
-                sidebar.classList.remove('hidden');
-                sidebar.classList.add('flex');
-            }
-            if (mapPanel) {
-                mapPanel.classList.add('hidden');
-                mapPanel.classList.remove('flex');
-            }
-        } else {
-            if (sidebar) {
-                sidebar.classList.add('hidden');
-                sidebar.classList.remove('flex');
-            }
-            if (mapPanel) {
-                mapPanel.classList.remove('hidden');
-                mapPanel.classList.add('flex');
-            }
-            setTimeout(() => {
-                if (typeof map !== 'undefined' && map) map.invalidateSize();
-            }, 60);
-        }
-    }
+    isWorkspaceDrawerOpen = (panel === 'panel');
+    syncWorkspaceDrawerUI();
 
     if (tabId) {
         switchTab(tabId);
@@ -282,6 +326,10 @@ function focusNodeOnMap(nodeId) {
     const node = nodes.find(n => n.id === nodeId);
     if (!node || isNaN(node.lat) || isNaN(node.lng)) return;
 
+    if (typeof window.ensureObjectVisibleOnFocus === 'function') {
+        window.ensureObjectVisibleOnFocus('node', node);
+    }
+
     if (window.innerWidth < 768) {
         showMobilePanel('map');
     }
@@ -300,6 +348,10 @@ function focusNodeOnMap(nodeId) {
 function focusCableOnMap(cableId) {
     const cable = cables.find(c => c.id === cableId);
     if (!cable) return;
+
+    if (typeof window.ensureObjectVisibleOnFocus === 'function') {
+        window.ensureObjectVisibleOnFocus('cable', cable);
+    }
 
     if (window.innerWidth < 768) {
         showMobilePanel('map');
@@ -624,10 +676,15 @@ function setMode(mode) {
     }
 
     const drawingBanner = document.getElementById('drawing-banner');
+    const desktopDrawingBanner = document.getElementById('desktop-drawing-banner');
     const deleteBanner = document.getElementById('delete-banner');
 
     if (mode === 'cable') {
         if (drawingBanner) drawingBanner.classList.remove('hidden');
+        if (desktopDrawingBanner) {
+            if (window.innerWidth >= 768) desktopDrawingBanner.classList.remove('hidden');
+            else desktopDrawingBanner.classList.add('hidden');
+        }
         if (deleteBanner) deleteBanner.classList.add('hidden');
         if (map && map.getContainer()) map.getContainer().style.cursor = 'crosshair';
         updateDrawingBanner();
@@ -636,6 +693,7 @@ function setMode(mode) {
             map.removeLayer(cableGuidePolyline);
             cableGuidePolyline = null;
         }
+        if (desktopDrawingBanner) desktopDrawingBanner.classList.add('hidden');
         if (mode === 'delete') {
             if (drawingBanner) drawingBanner.classList.add('hidden');
             if (deleteBanner) deleteBanner.classList.remove('hidden');
@@ -660,6 +718,8 @@ function updateDrawingBanner() {
     if (countEl) countEl.innerText = label;
     const mobCountEl = document.getElementById('mobile-active-point-count');
     if (mobCountEl) mobCountEl.innerText = label;
+    const deskCountEl = document.getElementById('desktop-active-point-count');
+    if (deskCountEl) deskCountEl.innerText = label;
 }
 
 function undoLastCablePoint() {
@@ -1122,6 +1182,8 @@ function renderNodeMarker(node) {
             if (typeof hasWritePermission === 'function' && !hasWritePermission()) return;
             L.DomEvent.stopPropagation(e);
             handleNodeClickInCableMode(node);
+        } else if (typeof window.setSelectedMapObject === 'function') {
+            window.setSelectedMapObject('node', node.id);
         }
     });
 
@@ -1182,6 +1244,9 @@ function renderNodeMarker(node) {
     });
 
     nodeMarkers[node.id] = marker;
+    if (typeof window.reconcileNodeMarkerVisibility === 'function') {
+        window.reconcileNodeMarkerVisibility(node);
+    }
 }
 
 function deleteNode(id, confirmAsk = true) {
@@ -1473,6 +1538,8 @@ function renderCablePolyline(cable) {
             if (typeof hasWritePermission === 'function' && !hasWritePermission()) return;
             L.DomEvent.stopPropagation(e);
             deleteCable(cable.id);
+        } else if (typeof window.setSelectedMapObject === 'function') {
+            window.setSelectedMapObject('cable', cable.id);
         }
     });
 
@@ -1488,28 +1555,40 @@ function renderCablePolyline(cable) {
     });
 
     cablePolylines[cable.id] = poly;
+    if (typeof window.reconcileCableVisibility === 'function') {
+        window.reconcileCableVisibility(cable);
+    }
 }
 
-function toggleCableFlowEffect() {
-    isCableFlowActive = !isCableFlowActive;
+function setCableFlowState(nextState) {
+    isCableFlowActive = !!nextState;
+    if (typeof window !== 'undefined') window.isCableFlowActive = isCableFlowActive;
     if (typeof localStorage !== 'undefined') {
         localStorage.setItem('fo_cable_flow_active', isCableFlowActive ? 'true' : 'false');
     }
     applyCableFlowState();
+}
+
+function toggleCableFlowEffect() {
+    setCableFlowState(!isCableFlowActive);
+    if (typeof window.syncLayerControllerCableFlow === 'function') {
+        window.syncLayerControllerCableFlow(isCableFlowActive);
+    }
     if (typeof showToast === 'function') {
         showToast(isCableFlowActive ? '⚡ Animasi Aliran Cahaya Kabel: ON' : '⚡ Animasi Aliran Cahaya Kabel: OFF');
     }
 }
 
 function applyCableFlowState() {
+    if (typeof window !== 'undefined') window.isCableFlowActive = isCableFlowActive;
     const btn = document.getElementById('btn-toggle-cable-flow');
     if (btn) {
         if (isCableFlowActive) {
-            btn.className = "px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-cyan-600 text-white border border-cyan-400 shadow-lg flex items-center gap-1.5 transition";
+            btn.className = "pointer-events-auto px-2 sm:px-2.5 py-1.5 rounded-xl text-[11px] sm:text-xs font-semibold bg-cyan-600 text-white border border-cyan-400 shadow-lg flex items-center gap-1 transition";
             btn.innerHTML = '<i class="fa-solid fa-bolt text-yellow-300"></i> <span class="hidden sm:inline">Aliran: <b>ON</b></span><span class="sm:hidden font-bold">Aliran</span>';
             document.body.classList.remove('cable-flow-disabled');
         } else {
-            btn.className = "px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-slate-800/90 hover:bg-slate-700 text-slate-300 border border-slate-700/80 shadow-lg backdrop-blur flex items-center gap-1.5 transition";
+            btn.className = "pointer-events-auto px-2 sm:px-2.5 py-1.5 rounded-xl text-[11px] sm:text-xs font-semibold bg-slate-800/90 hover:bg-slate-700 text-slate-300 border border-slate-700/80 shadow-lg backdrop-blur flex items-center gap-1 transition";
             btn.innerHTML = '<i class="fa-solid fa-bolt text-slate-400"></i> <span class="hidden sm:inline">Aliran: <b>OFF</b></span><span class="sm:hidden font-bold">Aliran</span>';
             document.body.classList.add('cable-flow-disabled');
         }
@@ -2058,6 +2137,12 @@ function updateUI() {
     if (countBadgeEl) countBadgeEl.innerText = totalItems;
     const mobCountBadgeEl = document.getElementById('mob-count-badge');
     if (mobCountBadgeEl) mobCountBadgeEl.innerText = totalItems;
+    const topCountBadgeEl = document.getElementById('top-count-badge');
+    if (topCountBadgeEl) topCountBadgeEl.innerText = totalItems;
+
+    if (typeof window.renderLayerCountsOnly === 'function') {
+        window.renderLayerCountsOnly();
+    }
 
     const statNodesEl = document.getElementById('stat-nodes');
     if (statNodesEl) statNodesEl.innerText = nodes.length;
@@ -2753,9 +2838,17 @@ function clearAllData(confirmAsk = true) {
     nodeMarkers = {};
     cablePolylines = {};
     cableStreamPolylines = {};
+    window.nodeMarkers = nodeMarkers;
+    window.cablePolylines = cablePolylines;
+    window.cableStreamPolylines = cableStreamPolylines;
     nodes = [];
     cables = [];
+    window.nodes = nodes;
+    window.cables = cables;
     resetTempCable();
+    if (typeof window.clearSelectedMapObject === 'function') window.clearSelectedMapObject();
+    if (typeof window.applyMapLayerVisibility === 'function') window.applyMapLayerVisibility();
+    if (typeof window.renderLayerController === 'function') window.renderLayerController();
     if (typeof logActivity === 'function') {
         logActivity('reset', 'Reset Seluruh Database Peta FO', 'Semua titik dan rute kabel dibersihkan.');
     }
@@ -2803,10 +2896,13 @@ function setNetworkData(newNodes, newCables, newLogs = null, shouldFitBounds = t
     window.cables = cables;
     window.nodeMarkers = nodeMarkers;
     window.cablePolylines = cablePolylines;
+    window.cableStreamPolylines = cableStreamPolylines;
 
     // 3. Render marker & kabel baru
     nodes.forEach(renderNodeMarker);
     cables.forEach(renderCablePolyline);
+    if (typeof window.applyMapLayerVisibility === 'function') window.applyMapLayerVisibility();
+    if (typeof window.renderLayerController === 'function') window.renderLayerController();
     updateUI();
 
     // 4. Perbarui cache lokal
@@ -2847,8 +2943,16 @@ window.setNetworkData = setNetworkData;
     window.nodeMarkers = nodeMarkers;
     window.cablePolylines = cablePolylines;
     window.cableStreamPolylines = cableStreamPolylines;
+    window.cableStreamPolylines = cableStreamPolylines;
+    window.nodeStyleMap = nodeStyleMap;
+    window.isCableFlowActive = isCableFlowActive;
+    window.setCableFlowState = setCableFlowState;
     window.toggleCableFlowEffect = toggleCableFlowEffect;
     window.applyCableFlowState = applyCableFlowState;
+    window.toggleWorkspaceDrawer = toggleWorkspaceDrawer;
+    window.openWorkspaceDrawer = openWorkspaceDrawer;
+    window.closeWorkspaceDrawer = closeWorkspaceDrawer;
+    window.syncWorkspaceDrawerUI = syncWorkspaceDrawerUI;
     window.renderNodeMarker = renderNodeMarker;
     window.renderCablePolyline = renderCablePolyline;
     window.getNodePopupHtml = getNodePopupHtml;
@@ -2882,16 +2986,16 @@ window.setNetworkData = setNetworkData;
     }
 
     window.addEventListener('resize', () => {
-        if (window.innerWidth < 768) {
-            showMobilePanel(activeMobilePanel || 'map');
-        } else {
-            const sb = document.getElementById('sidebar-panel');
-            const mp = document.getElementById('map-panel');
-            if (sb) { sb.classList.remove('hidden'); sb.classList.add('flex'); }
-            if (mp) { mp.classList.remove('hidden'); mp.classList.add('flex'); }
-            if (map) map.invalidateSize();
+        syncWorkspaceDrawerUI();
+        if (typeof window.syncLayerControllerPanelVisibility === 'function') {
+            window.syncLayerControllerPanelVisibility();
         }
+        if (map) map.invalidateSize();
     });
+
+    if (typeof window.initLayerController === 'function') {
+        window.initLayerController();
+    }
 
     // Inisialisasi Auth & terapkan hak akses UI sebelum render data awal
     if (typeof initAuth === 'function') {

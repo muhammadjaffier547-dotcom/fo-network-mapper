@@ -511,6 +511,7 @@ function applyRoleUI() {
     const resetBtn = document.getElementById('btn-reset-database');
     const tabBtnInput = document.getElementById('tab-btn-input');
     const mobNavInput = document.getElementById('mob-nav-input');
+    const topNavInput = document.getElementById('top-nav-input');
     const mobMapModeBar = document.getElementById('mobile-map-mode-bar');
     const importKmzCard = document.getElementById('import-kmz-card');
     const tabListKmzBanner = document.getElementById('tab-list-kmz-banner');
@@ -533,6 +534,7 @@ function applyRoleUI() {
         if (readOnlyNotice) readOnlyNotice.classList.add('hidden');
         if (tabBtnInput) tabBtnInput.classList.remove('hidden');
         if (mobNavInput) mobNavInput.classList.remove('hidden');
+        if (topNavInput) topNavInput.classList.remove('hidden');
         if (mobMapModeBar) mobMapModeBar.classList.remove('hidden');
         if (importKmzCard) importKmzCard.classList.remove('hidden');
         if (tabListKmzBanner) tabListKmzBanner.classList.remove('hidden');
@@ -544,6 +546,7 @@ function applyRoleUI() {
         if (readOnlyNotice) readOnlyNotice.classList.remove('hidden');
         if (tabBtnInput) tabBtnInput.classList.add('hidden');
         if (mobNavInput) mobNavInput.classList.add('hidden');
+        if (topNavInput) topNavInput.classList.add('hidden');
         if (mobMapModeBar) mobMapModeBar.classList.add('hidden');
         if (importKmzCard) importKmzCard.classList.add('hidden');
         if (tabListKmzBanner) tabListKmzBanner.classList.add('hidden');
