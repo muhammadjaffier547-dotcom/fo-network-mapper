@@ -399,67 +399,74 @@ function applyRoleUI() {
     if (profileContainer) {
         if (isSuper) {
             profileContainer.innerHTML = `
-                <div class="flex items-center gap-2">
-                    <div class="text-right leading-tight hidden sm:block">
-                        <div class="text-xs font-bold text-white flex items-center justify-end gap-1">
-                            <span>${escapeHtml(currentAuthUser.name || currentAuthUser.username)}</span>
+                <div class="flex items-center justify-between w-full gap-2">
+                    <div class="flex items-center gap-2 min-w-0">
+                        <div class="w-8 h-8 rounded-lg bg-amber-500/20 border border-amber-500/40 flex items-center justify-center text-amber-400 text-sm shadow flex-shrink-0">
+                            <i class="fa-solid ${currentAuthUser.avatar || 'fa-user-shield'}"></i>
                         </div>
-                        <span class="text-[10px] text-amber-400 font-semibold bg-amber-500/10 px-1.5 py-0.2 rounded border border-amber-500/30">
-                            <i class="fa-solid fa-crown text-[9px] mr-0.5"></i> SUPER ADMIN
-                        </span>
+                        <div class="leading-tight min-w-0">
+                            <div class="text-xs font-bold text-white truncate">${escapeHtml(currentAuthUser.name || currentAuthUser.username)}</div>
+                            <span class="text-[10px] text-amber-400 font-semibold bg-amber-500/10 px-1.5 py-0.2 rounded border border-amber-500/30 inline-flex items-center gap-1">
+                                <i class="fa-solid fa-crown text-[9px]"></i> SUPER ADMIN
+                            </span>
+                        </div>
                     </div>
-                    <div class="w-8 h-8 rounded-lg bg-amber-500/20 border border-amber-500/40 flex items-center justify-center text-amber-400 text-sm shadow">
-                        <i class="fa-solid ${currentAuthUser.avatar || 'fa-user-shield'}"></i>
+                    <div class="flex items-center gap-1.5 flex-shrink-0">
+                        <button onclick="openUserManagementModal()" title="Kelola Akun & Hak Akses Pengguna (Super Admin Only)" class="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-amber-400 border border-slate-700 text-xs shadow transition">
+                            <i class="fa-solid fa-users-gear"></i>
+                        </button>
+                        <button onclick="executeLogout()" title="Logout" class="p-1.5 rounded-lg bg-slate-800 hover:bg-red-950/60 text-slate-400 hover:text-red-400 border border-slate-700 text-xs shadow transition">
+                            <i class="fa-solid fa-arrow-right-from-bracket"></i>
+                        </button>
                     </div>
-                    <button onclick="openUserManagementModal()" title="Kelola Akun & Hak Akses Pengguna (Super Admin Only)" class="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-amber-400 border border-slate-700 text-xs shadow transition">
-                        <i class="fa-solid fa-users-gear"></i>
-                    </button>
-                    <button onclick="executeLogout()" title="Logout" class="p-1.5 rounded-lg bg-slate-800 hover:bg-red-950/60 text-slate-400 hover:text-red-400 border border-slate-700 text-xs shadow transition">
-                        <i class="fa-solid fa-arrow-right-from-bracket"></i>
-                    </button>
                 </div>
             `;
         } else if (isAdminRole) {
             profileContainer.innerHTML = `
-                <div class="flex items-center gap-2">
-                    <div class="text-right leading-tight hidden sm:block">
-                        <div class="text-xs font-bold text-white flex items-center justify-end gap-1">
-                            <span>${escapeHtml(currentAuthUser.name || currentAuthUser.username)}</span>
+                <div class="flex items-center justify-between w-full gap-2">
+                    <div class="flex items-center gap-2 min-w-0">
+                        <div class="w-8 h-8 rounded-lg bg-emerald-500/20 border border-emerald-500/40 flex items-center justify-center text-emerald-400 text-sm shadow flex-shrink-0">
+                            <i class="fa-solid ${currentAuthUser.avatar || 'fa-user-gear'}"></i>
                         </div>
-                        <span class="text-[10px] text-emerald-400 font-semibold bg-emerald-500/10 px-1.5 py-0.2 rounded border border-emerald-500/30">
-                            <i class="fa-solid fa-user-gear text-[9px] mr-0.5"></i> ADMIN (EDITOR)
-                        </span>
+                        <div class="leading-tight min-w-0">
+                            <div class="text-xs font-bold text-white truncate">${escapeHtml(currentAuthUser.name || currentAuthUser.username)}</div>
+                            <span class="text-[10px] text-emerald-400 font-semibold bg-emerald-500/10 px-1.5 py-0.2 rounded border border-emerald-500/30 inline-flex items-center gap-1">
+                                <i class="fa-solid fa-user-gear text-[9px]"></i> ADMIN (EDITOR)
+                            </span>
+                        </div>
                     </div>
-                    <div class="w-8 h-8 rounded-lg bg-emerald-500/20 border border-emerald-500/40 flex items-center justify-center text-emerald-400 text-sm shadow">
-                        <i class="fa-solid ${currentAuthUser.avatar || 'fa-user-gear'}"></i>
-                    </div>
-                    <button onclick="executeLogout()" title="Logout" class="p-1.5 rounded-lg bg-slate-800 hover:bg-red-950/60 text-slate-400 hover:text-red-400 border border-slate-700 text-xs shadow transition">
+                    <button onclick="executeLogout()" title="Logout" class="p-1.5 rounded-lg bg-slate-800 hover:bg-red-950/60 text-slate-400 hover:text-red-400 border border-slate-700 text-xs shadow transition flex-shrink-0">
                         <i class="fa-solid fa-arrow-right-from-bracket"></i>
                     </button>
                 </div>
             `;
         } else if (isUser) {
             profileContainer.innerHTML = `
-                <div class="flex items-center gap-2">
-                    <div class="text-right leading-tight hidden sm:block">
-                        <div class="text-xs font-bold text-white">${escapeHtml(currentAuthUser.name || currentAuthUser.username)}</div>
-                        <span class="text-[10px] text-blue-400 font-semibold bg-blue-500/10 px-1.5 py-0.2 rounded border border-blue-500/30">
-                            <i class="fa-solid fa-eye text-[9px] mr-0.5"></i> USER (READ-ONLY)
-                        </span>
+                <div class="flex items-center justify-between w-full gap-2">
+                    <div class="flex items-center gap-2 min-w-0">
+                        <div class="w-8 h-8 rounded-lg bg-blue-500/20 border border-blue-500/40 flex items-center justify-center text-blue-400 text-sm shadow flex-shrink-0">
+                            <i class="fa-solid ${currentAuthUser.avatar || 'fa-hard-hat'}"></i>
+                        </div>
+                        <div class="leading-tight min-w-0">
+                            <div class="text-xs font-bold text-white truncate">${escapeHtml(currentAuthUser.name || currentAuthUser.username)}</div>
+                            <span class="text-[10px] text-blue-400 font-semibold bg-blue-500/10 px-1.5 py-0.2 rounded border border-blue-500/30 inline-flex items-center gap-1">
+                                <i class="fa-solid fa-eye text-[9px]"></i> USER (READ-ONLY)
+                            </span>
+                        </div>
                     </div>
-                    <div class="w-8 h-8 rounded-lg bg-blue-500/20 border border-blue-500/40 flex items-center justify-center text-blue-400 text-sm shadow">
-                        <i class="fa-solid ${currentAuthUser.avatar || 'fa-hard-hat'}"></i>
-                    </div>
-                    <button onclick="executeLogout()" title="Logout" class="p-1.5 rounded-lg bg-slate-800 hover:bg-red-950/60 text-slate-400 hover:text-red-400 border border-slate-700 text-xs shadow transition">
+                    <button onclick="executeLogout()" title="Logout" class="p-1.5 rounded-lg bg-slate-800 hover:bg-red-950/60 text-slate-400 hover:text-red-400 border border-slate-700 text-xs shadow transition flex-shrink-0">
                         <i class="fa-solid fa-arrow-right-from-bracket"></i>
                     </button>
                 </div>
             `;
         } else {
             profileContainer.innerHTML = `
-                <button onclick="openLoginModal()" class="bg-blue-600 hover:bg-blue-500 text-white px-3 py-1.5 rounded-lg text-xs font-bold shadow flex items-center gap-1.5 transition">
-                    <i class="fa-solid fa-right-to-bracket"></i> Masuk / Login
-                </button>
+                <div class="flex items-center justify-between w-full gap-2">
+                    <span class="text-[11px] text-slate-400">Mode Pengunjung (Baca Saja)</span>
+                    <button onclick="openLoginModal()" class="bg-blue-600 hover:bg-blue-500 text-white px-3 py-1.5 rounded-lg text-xs font-bold shadow flex items-center gap-1.5 transition">
+                        <i class="fa-solid fa-right-to-bracket"></i> Masuk / Login
+                    </button>
+                </div>
             `;
         }
     }
@@ -469,28 +476,28 @@ function applyRoleUI() {
     if (mapAuthPill) {
         if (isSuper) {
             mapAuthPill.innerHTML = `
-                <div class="px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-slate-900/90 text-amber-300 border border-amber-500/40 shadow-lg backdrop-blur flex items-center gap-1.5">
+                <div class="px-2 sm:px-2.5 py-1.5 rounded-xl text-[11px] sm:text-xs font-semibold bg-slate-900/90 text-amber-300 border border-amber-500/40 shadow-lg backdrop-blur flex items-center gap-1">
                     <i class="fa-solid fa-shield-halved text-amber-400"></i>
-                    <span>Super Admin</span>
+                    <span class="hidden sm:inline">Super Admin</span>
                 </div>
             `;
         } else if (isAdminRole) {
             mapAuthPill.innerHTML = `
-                <div class="px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-slate-900/90 text-emerald-300 border border-emerald-500/40 shadow-lg backdrop-blur flex items-center gap-1.5">
+                <div class="px-2 sm:px-2.5 py-1.5 rounded-xl text-[11px] sm:text-xs font-semibold bg-slate-900/90 text-emerald-300 border border-emerald-500/40 shadow-lg backdrop-blur flex items-center gap-1">
                     <i class="fa-solid fa-user-gear text-emerald-400"></i>
-                    <span>Admin Biasa</span>
+                    <span class="hidden sm:inline">Admin</span>
                 </div>
             `;
         } else if (isUser) {
             mapAuthPill.innerHTML = `
-                <div class="px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-slate-900/90 text-blue-300 border border-blue-500/40 shadow-lg backdrop-blur flex items-center gap-1.5">
+                <div class="px-2 sm:px-2.5 py-1.5 rounded-xl text-[11px] sm:text-xs font-semibold bg-slate-900/90 text-blue-300 border border-blue-500/40 shadow-lg backdrop-blur flex items-center gap-1">
                     <i class="fa-solid fa-eye text-blue-400"></i>
-                    <span>Read-Only</span>
+                    <span class="hidden sm:inline">Read-Only</span>
                 </div>
             `;
         } else {
             mapAuthPill.innerHTML = `
-                <button onclick="openLoginModal()" class="px-3 py-1.5 rounded-xl text-xs font-bold bg-blue-600 hover:bg-blue-500 text-white shadow-lg flex items-center gap-1.5 transition">
+                <button onclick="openLoginModal()" class="px-2.5 py-1.5 rounded-xl text-[11px] sm:text-xs font-bold bg-blue-600 hover:bg-blue-500 text-white shadow-lg flex items-center gap-1.5 transition">
                     <i class="fa-solid fa-key"></i> Login
                 </button>
             `;
@@ -503,6 +510,10 @@ function applyRoleUI() {
     const readOnlyNotice = document.getElementById('mode-readonly-notice');
     const resetBtn = document.getElementById('btn-reset-database');
     const tabBtnInput = document.getElementById('tab-btn-input');
+    const mobNavInput = document.getElementById('mob-nav-input');
+    const mobMapModeBar = document.getElementById('mobile-map-mode-bar');
+    const importKmzCard = document.getElementById('import-kmz-card');
+    const tabListKmzBanner = document.getElementById('tab-list-kmz-banner');
 
     // TOMBOL RESET DATABASE: HANYA SUPER ADMIN YANG BISA MELIHAT & MEMAKAI
     if (resetBtn) {
@@ -516,9 +527,15 @@ function applyRoleUI() {
     // Mode Interaksi Peta & Input Titik (SUPER ADMIN & ADMIN BIASA)
     if (canWrite) {
         if (modeBtnContainer) modeBtnContainer.classList.remove('hidden');
-        if (quickNodePalette) quickNodePalette.classList.remove('hidden');
+        if (quickNodePalette && typeof currentMode !== 'undefined' && currentMode === 'node') {
+            quickNodePalette.classList.remove('hidden');
+        }
         if (readOnlyNotice) readOnlyNotice.classList.add('hidden');
         if (tabBtnInput) tabBtnInput.classList.remove('hidden');
+        if (mobNavInput) mobNavInput.classList.remove('hidden');
+        if (mobMapModeBar) mobMapModeBar.classList.remove('hidden');
+        if (importKmzCard) importKmzCard.classList.remove('hidden');
+        if (tabListKmzBanner) tabListKmzBanner.classList.remove('hidden');
     } else {
         // Mode Read-Only untuk USER dan GUEST
         if (typeof setMode === 'function') setMode('pan');
@@ -526,6 +543,10 @@ function applyRoleUI() {
         if (quickNodePalette) quickNodePalette.classList.add('hidden');
         if (readOnlyNotice) readOnlyNotice.classList.remove('hidden');
         if (tabBtnInput) tabBtnInput.classList.add('hidden');
+        if (mobNavInput) mobNavInput.classList.add('hidden');
+        if (mobMapModeBar) mobMapModeBar.classList.add('hidden');
+        if (importKmzCard) importKmzCard.classList.add('hidden');
+        if (tabListKmzBanner) tabListKmzBanner.classList.add('hidden');
         if (typeof switchTab === 'function') switchTab('tab-list');
     }
 

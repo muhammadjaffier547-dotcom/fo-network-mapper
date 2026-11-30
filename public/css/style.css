@@ -2,13 +2,15 @@
 
 html, body {
     height: 100%;
+    height: 100dvh;
     margin: 0;
     overflow: hidden;
+    -webkit-tap-highlight-color: transparent;
     font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
 }
 
 #map {
-    height: 100vh;
+    height: 100%;
     width: 100%;
     z-index: 1;
 }
@@ -308,6 +310,39 @@ body.cable-flow-disabled .cable-flow-stream {
 .marker-pop {
     border-radius: 7px 7px 12px 12px !important;
     box-shadow: 0 3px 8px rgba(16, 185, 129, 0.6) !important;
+}
+
+/* Responsif & Ergonomis untuk HP (Mobile Touch & Layar Kecil) */
+@media (max-width: 767px) {
+    .leaflet-popup-content-wrapper {
+        max-width: calc(100vw - 36px) !important;
+    }
+    .leaflet-popup-content {
+        margin: 10px 12px;
+        max-width: calc(100vw - 60px) !important;
+    }
+    .cable-flow-stream {
+        filter: none;
+    }
+    input[type="text"],
+    input[type="number"],
+    input[type="password"],
+    select,
+    textarea {
+        font-size: 16px !important;
+    }
+}
+
+@media (pointer: coarse) {
+    .vertex-dot {
+        width: 28px;
+        height: 28px;
+        font-size: 11px;
+    }
+    .midpoint-dot {
+        width: 20px;
+        height: 20px;
+    }
 }
 
 

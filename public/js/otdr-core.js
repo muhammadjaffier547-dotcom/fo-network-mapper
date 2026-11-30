@@ -155,7 +155,17 @@ function renderOtdrFaultMarker(coord, cable, otdrMeter, direction, accountSlack)
         </div>
     `).openPopup();
 
-    map.setView(coord, 17);
+    if (typeof showMobilePanel === 'function' && window.innerWidth < 768) {
+        showMobilePanel('map');
+    }
+
+    setTimeout(() => {
+        if (map) {
+            map.invalidateSize();
+            map.setView(coord, 17);
+            if (otdrFaultMarker) otdrFaultMarker.openPopup();
+        }
+    }, 80);
     showToast(`🚨 Titik putus OTDR (${otdrMeter}m) berhasil ditandai di peta!`);
 }
 
@@ -1116,8 +1126,10 @@ function exportNodeSplicesCSV() {
         const a = document.createElement('a');
         a.href = url;
         a.download = filename;
+        document.body.appendChild(a);
         a.click();
-        URL.revokeObjectURL(url);
+        document.body.removeChild(a);
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
     }
 }
 
@@ -1126,7 +1138,6 @@ if (typeof window !== 'undefined') {
     window.closeNodeSplicingModal = closeNodeSplicingModal;
     window.toggleSpliceInputForm = toggleSpliceInputForm;
     window.updateSplicePreviewColors = updateSplicePreviewColors;
-    window.setQuickCore = setQuickCore;
     window.syncCoreBWithA = syncCoreBWithA;
     window.setCoresPerTube = setCoresPerTube;
     window.saveNewNodeSplice = saveNewNodeSplice;

@@ -18,14 +18,14 @@ function toggleSnapToRoad() {
     const btn = document.getElementById('btn-toggle-snap-road');
     if (btn) {
         if (isSnapToRoad) {
-            btn.className = "px-3 py-1.5 rounded-xl text-xs font-semibold bg-emerald-600 text-white border border-emerald-500 shadow-lg flex items-center gap-1.5 transition";
-            btn.innerHTML = '<i class="fa-solid fa-road"></i> Snap Jalan: <b>ON</b>';
+            btn.className = "pointer-events-auto px-2 sm:px-2.5 py-1.5 rounded-xl text-[11px] sm:text-xs font-semibold bg-emerald-600 text-white border border-emerald-500 shadow-lg flex items-center gap-1 transition";
+            btn.innerHTML = '<i class="fa-solid fa-road"></i> <span class="hidden sm:inline">Jalan: <b>ON</b></span><span class="sm:hidden font-bold">Jalan ✓</span>';
             if (typeof showToast === 'function') {
                 showToast('🛣️ Snap-to-Roads Aktif: Rute kabel akan otomatis meliuk mengikuti jalan raya.');
             }
         } else {
-            btn.className = "px-3 py-1.5 rounded-xl text-xs font-semibold bg-slate-800/90 hover:bg-slate-700 text-slate-200 border border-slate-700/80 shadow-lg backdrop-blur flex items-center gap-1.5 transition";
-            btn.innerHTML = '<i class="fa-solid fa-road text-amber-400"></i> Snap Jalan: <b>OFF</b>';
+            btn.className = "pointer-events-auto px-2 sm:px-2.5 py-1.5 rounded-xl text-[11px] sm:text-xs font-semibold bg-slate-800/90 hover:bg-slate-700 text-slate-200 border border-slate-700/80 shadow-lg backdrop-blur flex items-center gap-1 transition";
+            btn.innerHTML = '<i class="fa-solid fa-road text-amber-400"></i> <span class="hidden sm:inline">Jalan: <b>OFF</b></span><span class="sm:hidden font-bold">Jalan</span>';
             if (typeof showToast === 'function') {
                 showToast('Mode Manual: Garis lurus antar titik.');
             }
@@ -53,11 +53,11 @@ function updateSnapNodeButtonUI() {
     const btn = document.getElementById('btn-toggle-snap-node');
     if (!btn) return;
     if (isSnapToNode) {
-        btn.className = "px-3 py-1.5 rounded-xl text-xs font-semibold bg-emerald-600 text-white border border-emerald-500 shadow-lg flex items-center gap-1.5 transition";
-        btn.innerHTML = '<i class="fa-solid fa-magnet text-emerald-200"></i> <span class="hidden sm:inline">Snap Gedung: <b>ON</b></span><span class="sm:hidden font-bold">Snap</span>';
+        btn.className = "pointer-events-auto px-2 sm:px-2.5 py-1.5 rounded-xl text-[11px] sm:text-xs font-semibold bg-emerald-600 text-white border border-emerald-500 shadow-lg flex items-center gap-1 transition";
+        btn.innerHTML = '<i class="fa-solid fa-magnet text-emerald-200"></i> <span class="hidden sm:inline">Snap: <b>ON</b></span><span class="sm:hidden font-bold">Snap</span>';
     } else {
-        btn.className = "px-3 py-1.5 rounded-xl text-xs font-semibold bg-slate-800/90 hover:bg-slate-700 text-slate-200 border border-slate-700/80 shadow-lg backdrop-blur flex items-center gap-1.5 transition";
-        btn.innerHTML = '<i class="fa-solid fa-magnet text-amber-400"></i> <span class="hidden sm:inline">Snap Gedung: <b>OFF</b></span><span class="sm:hidden font-bold">Snap</span>';
+        btn.className = "pointer-events-auto px-2 sm:px-2.5 py-1.5 rounded-xl text-[11px] sm:text-xs font-semibold bg-slate-800/90 hover:bg-slate-700 text-slate-200 border border-slate-700/80 shadow-lg backdrop-blur flex items-center gap-1 transition";
+        btn.innerHTML = '<i class="fa-solid fa-magnet text-amber-400"></i> <span class="hidden sm:inline">Snap: <b>OFF</b></span><span class="sm:hidden font-bold">Snap</span>';
     }
 }
 
@@ -175,7 +175,7 @@ async function handleCableMapClickWithSnap(lat, lng, forcedNode = null) {
             const fromEl = document.getElementById('cable-from-building');
             if (fromEl) fromEl.value = snappedNode.name;
             const powerEl = document.getElementById('cable-power-source');
-            if (powerEl && !powerEl.value) powerEl.value = 'Power dari ' + snappedNode.name;
+            if (powerEl && !powerEl.value) powerEl.value = 'Power dari Gedung Asal';
             if (typeof showToast === 'function') {
                 showToast(`🧲 Titik awal otomatis menempel ke "${snappedNode.name}"!`);
             }

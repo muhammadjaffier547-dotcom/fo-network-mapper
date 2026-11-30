@@ -278,7 +278,7 @@ function showToast(msg, duration = 3000) {
     if (!toast) {
         toast = document.createElement('div');
         toast.id = 'app-toast';
-        toast.className = 'fixed bottom-5 right-5 z-[9999] bg-slate-900 border border-slate-700 text-white px-4 py-2.5 rounded-xl shadow-2xl text-xs font-medium flex items-center gap-2 transform transition-all duration-300 opacity-0 translate-y-3 pointer-events-none';
+        toast.className = 'fixed bottom-16 md:bottom-5 left-3 right-3 md:left-auto md:right-5 md:max-w-sm z-[9999] bg-slate-900 border border-slate-700 text-white px-3.5 py-2.5 rounded-xl shadow-2xl text-xs font-medium flex items-center gap-2 transform transition-all duration-300 opacity-0 translate-y-3 pointer-events-none';
         document.body.appendChild(toast);
     }
 

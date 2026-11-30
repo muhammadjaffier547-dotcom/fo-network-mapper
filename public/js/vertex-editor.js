@@ -30,6 +30,11 @@ function startEditingCableRoute(cableId) {
     // Tutup popup agar tidak menghalangi
     map.closePopup();
 
+    // Pada HP, otomatis pindah ke tampilan peta agar langsung terlihat handle edit rute
+    if (typeof showMobilePanel === 'function' && window.innerWidth < 768) {
+        showMobilePanel('map');
+    }
+
     // Tampilkan Banner Edit Rute di bagian atas peta
     const banner = document.getElementById('route-editor-banner');
     if (banner) {
@@ -46,7 +51,12 @@ function startEditingCableRoute(cableId) {
             weight: 7,
             opacity: 1
         });
-        map.fitBounds(poly.getBounds(), { padding: [60, 60] });
+        setTimeout(() => {
+            if (map) {
+                map.invalidateSize();
+                map.fitBounds(poly.getBounds(), { padding: [60, 60] });
+            }
+        }, 70);
     }
 
     renderRouteHandles();

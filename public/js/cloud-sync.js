@@ -29,14 +29,14 @@ function renderCloudSyncPill(status = 'synced', text = 'Cloud: Otomatis') {
     let badgeHtml = '';
     if (status === 'syncing') {
         badgeHtml = `
-            <button onclick="triggerManualCloudSync()" title="Sedang menyinkronkan data dengan Cloud Server..." class="px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-indigo-900/80 hover:bg-indigo-800 text-indigo-200 border border-indigo-500/50 shadow-lg backdrop-blur flex items-center gap-1.5 transition">
+            <button onclick="triggerManualCloudSync()" title="Sedang menyinkronkan data dengan Cloud Server..." class="px-2 sm:px-2.5 py-1.5 rounded-xl text-[11px] sm:text-xs font-semibold bg-indigo-900/80 hover:bg-indigo-800 text-indigo-200 border border-indigo-500/50 shadow-lg backdrop-blur flex items-center gap-1.5 transition">
                 <i class="fa-solid fa-arrows-rotate fa-spin text-indigo-300"></i>
                 <span class="hidden sm:inline">${text}</span>
             </button>
         `;
     } else if (status === 'synced') {
         badgeHtml = `
-            <button onclick="triggerManualCloudSync()" title="Data tersinkron otomatis ke Cloud. Klik untuk refresh paksa." class="px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-slate-800/90 hover:bg-slate-750 text-slate-200 border border-emerald-500/50 shadow-lg backdrop-blur flex items-center gap-1.5 transition">
+            <button onclick="triggerManualCloudSync()" title="Data tersinkron otomatis ke Cloud. Klik untuk refresh paksa." class="px-2 sm:px-2.5 py-1.5 rounded-xl text-[11px] sm:text-xs font-semibold bg-slate-800/90 hover:bg-slate-750 text-slate-200 border border-emerald-500/50 shadow-lg backdrop-blur flex items-center gap-1.5 transition">
                 <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
                 <i class="fa-solid fa-cloud text-emerald-400 text-xs"></i>
                 <span class="hidden sm:inline text-emerald-300 font-medium">Cloud Sinkron</span>
@@ -44,7 +44,7 @@ function renderCloudSyncPill(status = 'synced', text = 'Cloud: Otomatis') {
         `;
     } else if (status === 'offline') {
         badgeHtml = `
-            <button onclick="triggerManualCloudSync()" title="Koneksi Cloud terputus / offline. Data tersimpan di memori lokal browser. Klik untuk coba lagi." class="px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-slate-800/90 hover:bg-slate-750 text-amber-300 border border-amber-500/50 shadow-lg backdrop-blur flex items-center gap-1.5 transition">
+            <button onclick="triggerManualCloudSync()" title="Koneksi Cloud terputus / offline. Data tersimpan di memori lokal browser. Klik untuk coba lagi." class="px-2 sm:px-2.5 py-1.5 rounded-xl text-[11px] sm:text-xs font-semibold bg-slate-800/90 hover:bg-slate-750 text-amber-300 border border-amber-500/50 shadow-lg backdrop-blur flex items-center gap-1.5 transition">
                 <span class="w-2 h-2 rounded-full bg-amber-400"></span>
                 <i class="fa-solid fa-cloud-arrow-down text-amber-400 text-xs"></i>
                 <span class="hidden sm:inline">Offline (Lokal)</span>
@@ -117,9 +117,9 @@ async function pushDataToCloud(payload) {
 async function pullDataFromCloud(isManual = false) {
     if (isCloudSyncInProgress) return;
     
-    // Jangan overwrite jika sedang menggambar kabel di peta agar tidak mengganggu teknisi
-    if (typeof isDrawingCable !== 'undefined' && isDrawingCable) return;
-    if (typeof currentEditingCableId !== 'undefined' && currentEditingCableId) return;
+    // Jangan overwrite jika sedang menggambar atau mengedit rute kabel di peta agar tidak mengganggu teknisi
+    if (typeof currentMode !== 'undefined' && currentMode === 'cable' && typeof activeCablePoints !== 'undefined' && activeCablePoints.length > 0) return;
+    if (typeof editingCableId !== 'undefined' && editingCableId) return;
 
     isCloudSyncInProgress = true;
     if (isManual) renderCloudSyncPill('syncing', 'Memeriksa Cloud...');

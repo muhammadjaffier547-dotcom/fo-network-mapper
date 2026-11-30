@@ -131,6 +131,18 @@ function updateQuickNodeTypeUI() {
             btn.style.background = '';
         }
     });
+
+    document.querySelectorAll('.mob-node-btn').forEach(btn => {
+        const type = btn.getAttribute('data-type');
+        const btnStyle = nodeStyleMap[type] || {};
+        if (type === selectedQuickNodeType) {
+            btn.className = "mob-node-btn px-2.5 py-1 rounded-lg text-[10px] font-bold text-white whitespace-nowrap flex items-center gap-1 shadow border border-white/40";
+            btn.style.background = btnStyle.bg || '#0284c7';
+        } else {
+            btn.className = "mob-node-btn px-2.5 py-1 rounded-lg text-[10px] font-medium bg-slate-800 text-slate-300 whitespace-nowrap flex items-center gap-1 border border-slate-700";
+            btn.style.background = '';
+        }
+    });
 }
 
 function selectNodeType(type) {
@@ -142,7 +154,11 @@ function selectNodeType(type) {
     updateQuickNodeTypeUI();
 }
 
-// State pengelompokan & filter Tab 2
+// State pengelompokan, filter Tab 2, dan navigasi Mobile
+let currentDataSubTab = 'cables'; // 'cables' | 'nodes' | 'buildings'
+let cableFilterSpec = 'ALL';
+let showEmptyBuildings = false;
+let activeMobilePanel = 'map'; // 'map' | 'panel'
 let nodeGroupFilter = 'ALL';
 let nodeGroupSearch = '';
 let cableGroupSearch = '';
@@ -154,6 +170,163 @@ let collapsedSections = {
     'buildings': false,
     'cables': false
 };
+
+function switchDataSubTab(subTab) {
+    currentDataSubTab = subTab;
+    const panels = {
+        cables: document.getElementById('data-subtab-cables'),
+        nodes: document.getElementById('data-subtab-nodes'),
+        buildings: document.getElementById('data-subtab-buildings')
+    };
+    const buttons = {
+        cables: document.getElementById('data-subtab-btn-cables'),
+        nodes: document.getElementById('data-subtab-btn-nodes'),
+        buildings: document.getElementById('data-subtab-btn-buildings')
+    };
+    const activeColors = {
+        cables: 'py-1.5 px-2 rounded-lg bg-emerald-600 text-white shadow flex items-center justify-center gap-1 transition',
+        nodes: 'py-1.5 px-2 rounded-lg bg-blue-600 text-white shadow flex items-center justify-center gap-1 transition',
+        buildings: 'py-1.5 px-2 rounded-lg bg-amber-600 text-white shadow flex items-center justify-center gap-1 transition'
+    };
+
+    Object.keys(panels).forEach(k => {
+        if (panels[k]) {
+            if (k === subTab) panels[k].classList.remove('hidden');
+            else panels[k].classList.add('hidden');
+        }
+        if (buttons[k]) {
+            if (k === subTab) {
+                buttons[k].className = activeColors[k];
+            } else {
+                buttons[k].className = 'py-1.5 px-2 rounded-lg text-slate-300 hover:bg-slate-800 flex items-center justify-center gap-1 transition';
+            }
+        }
+    });
+}
+
+function toggleShowEmptyBuildings() {
+    showEmptyBuildings = !showEmptyBuildings;
+    const btn = document.getElementById('btn-toggle-empty-buildings');
+    if (btn) {
+        btn.innerText = showEmptyBuildings ? 'Hanya Terhubung' : 'Tampilkan Semua';
+    }
+    updateUI();
+}
+
+function filterCableGroup(spec) {
+    cableFilterSpec = spec || 'ALL';
+    updateUI();
+}
+
+function showMobilePanel(panel, tabId = null) {
+    if (panel === 'tab-list' || panel === 'tab-input' || panel === 'tab-export' || panel === 'list' || panel === 'input' || panel === 'export') {
+        tabId = panel.startsWith('tab-') ? panel : ('tab-' + panel);
+        panel = 'panel';
+    }
+    activeMobilePanel = panel;
+    const sidebar = document.getElementById('sidebar-panel');
+    const mapPanel = document.getElementById('map-panel');
+
+    if (window.innerWidth < 768) {
+        if (panel === 'panel') {
+            if (sidebar) {
+                sidebar.classList.remove('hidden');
+                sidebar.classList.add('flex');
+            }
+            if (mapPanel) {
+                mapPanel.classList.add('hidden');
+                mapPanel.classList.remove('flex');
+            }
+        } else {
+            if (sidebar) {
+                sidebar.classList.add('hidden');
+                sidebar.classList.remove('flex');
+            }
+            if (mapPanel) {
+                mapPanel.classList.remove('hidden');
+                mapPanel.classList.add('flex');
+            }
+            setTimeout(() => {
+                if (typeof map !== 'undefined' && map) map.invalidateSize();
+            }, 60);
+        }
+    }
+
+    if (tabId) {
+        switchTab(tabId);
+    }
+    updateMobileBottomNavUI(tabId);
+}
+
+function updateMobileBottomNavUI(currentTabId = null) {
+    const activeTab = currentTabId || (
+        !document.getElementById('tab-input')?.classList.contains('hidden') ? 'tab-input' :
+        !document.getElementById('tab-export')?.classList.contains('hidden') ? 'tab-export' : 'tab-list'
+    );
+
+    const mapBtn = document.getElementById('mob-nav-map');
+    const listBtn = document.getElementById('mob-nav-list');
+    const inputBtn = document.getElementById('mob-nav-input');
+    const exportBtn = document.getElementById('mob-nav-export');
+
+    const activeCls = 'flex-1 flex flex-col items-center justify-center gap-0.5 text-[11px] font-bold text-blue-400 bg-slate-900/90 border-t-2 border-blue-500 transition';
+    const idleCls = 'flex-1 flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium text-slate-400 hover:text-white border-t-2 border-transparent transition';
+
+    if (mapBtn) mapBtn.className = (activeMobilePanel === 'map') ? activeCls : idleCls;
+    if (listBtn) listBtn.className = (activeMobilePanel === 'panel' && activeTab === 'tab-list') ? activeCls : idleCls;
+    if (inputBtn) inputBtn.className = (activeMobilePanel === 'panel' && activeTab === 'tab-input') ? activeCls : idleCls;
+    if (exportBtn) exportBtn.className = (activeMobilePanel === 'panel' && activeTab === 'tab-export') ? activeCls : idleCls;
+}
+
+function focusNodeOnMap(nodeId) {
+    const node = nodes.find(n => n.id === nodeId);
+    if (!node || isNaN(node.lat) || isNaN(node.lng)) return;
+
+    if (window.innerWidth < 768) {
+        showMobilePanel('map');
+    }
+
+    setTimeout(() => {
+        if (!map) return;
+        map.invalidateSize();
+        map.setView([node.lat, node.lng], 18, { animate: true });
+        const marker = nodeMarkers[node.id];
+        if (marker && typeof marker.openPopup === 'function') {
+            marker.openPopup();
+        }
+    }, window.innerWidth < 768 ? 100 : 10);
+}
+
+function focusCableOnMap(cableId) {
+    const cable = cables.find(c => c.id === cableId);
+    if (!cable) return;
+
+    if (window.innerWidth < 768) {
+        showMobilePanel('map');
+    }
+
+    setTimeout(() => {
+        if (!map) return;
+        map.invalidateSize();
+        const poly = cablePolylines[cable.id];
+        if (poly && typeof poly.getBounds === 'function') {
+            try {
+                const bounds = poly.getBounds();
+                if (bounds && bounds.isValid()) {
+                    map.fitBounds(bounds.pad(0.2), { maxZoom: 18, animate: true });
+                }
+                if (typeof poly.openPopup === 'function') {
+                    poly.openPopup();
+                }
+            } catch (e) {}
+        } else if (Array.isArray(cable.points) && cable.points.length > 0) {
+            try {
+                const bounds = L.latLngBounds(cable.points);
+                if (bounds.isValid()) map.fitBounds(bounds.pad(0.2), { maxZoom: 18, animate: true });
+            } catch (e) {}
+        }
+    }, window.innerWidth < 768 ? 100 : 10);
+}
 
 function toggleDataSection(sectionId) {
     collapsedSections[sectionId] = !collapsedSections[sectionId];
@@ -181,7 +354,9 @@ function toggleCableGroup(spec) {
     updateUI();
 }
 
-function toggleBuildingCard(bName) {
+function toggleBuildingCard(encodedName) {
+    let bName = encodedName;
+    try { bName = decodeURIComponent(encodedName); } catch (e) {}
     collapsedBuildingCards[bName] = !collapsedBuildingCards[bName];
     updateUI();
 }
@@ -395,54 +570,96 @@ function setMode(mode) {
 
     currentMode = mode;
     document.querySelectorAll('.mode-btn').forEach(btn => {
-        btn.className = "mode-btn py-2 px-1 rounded-lg text-[11px] font-medium bg-slate-700 hover:bg-slate-600 text-slate-200 flex flex-col items-center gap-1 border border-slate-600";
+        btn.className = "mode-btn py-1.5 sm:py-2 px-1 rounded-lg text-[11px] font-medium bg-slate-700 hover:bg-slate-600 text-slate-200 flex flex-col items-center gap-1 border border-slate-600";
     });
 
     const activeBtn = document.getElementById(`btn-mode-${mode}`);
     if (activeBtn) {
         if (mode === 'delete') {
-            activeBtn.className = "mode-btn py-2 px-1 rounded-lg text-[11px] font-medium bg-red-600 text-white flex flex-col items-center gap-1 border border-red-500 shadow";
+            activeBtn.className = "mode-btn py-1.5 sm:py-2 px-1 rounded-lg text-[11px] font-medium bg-red-600 text-white flex flex-col items-center gap-1 border border-red-500 shadow";
         } else {
-            activeBtn.className = "mode-btn py-2 px-1 rounded-lg text-[11px] font-medium bg-blue-600 text-white flex flex-col items-center gap-1 border border-blue-500 shadow";
+            activeBtn.className = "mode-btn py-1.5 sm:py-2 px-1 rounded-lg text-[11px] font-medium bg-blue-600 text-white flex flex-col items-center gap-1 border border-blue-500 shadow";
         }
+    }
+
+    // Sinkronkan tombol mode mengambang di HP
+    document.querySelectorAll('.mob-mode-btn').forEach(btn => {
+        const m = btn.getAttribute('data-mob-mode');
+        if (m === mode) {
+            btn.className = m === 'delete'
+                ? "mob-mode-btn py-1.5 rounded-lg text-[11px] font-bold bg-red-600 text-white flex items-center justify-center gap-1 shadow"
+                : "mob-mode-btn py-1.5 rounded-lg text-[11px] font-bold bg-blue-600 text-white flex items-center justify-center gap-1 shadow";
+        } else {
+            btn.className = m === 'delete'
+                ? "mob-mode-btn py-1.5 rounded-lg text-[11px] font-semibold bg-slate-800 text-red-300 flex items-center justify-center gap-1"
+                : "mob-mode-btn py-1.5 rounded-lg text-[11px] font-semibold bg-slate-800 text-slate-300 flex items-center justify-center gap-1";
+        }
+    });
+
+    const quickPalette = document.getElementById('quick-node-palette');
+    const mobNodeStrip = document.getElementById('mobile-quick-node-strip');
+    const mobDrawingBanner = document.getElementById('mobile-drawing-banner');
+    const modeHintEl = document.getElementById('sidebar-mode-hint');
+
+    if (quickPalette) {
+        if (mode === 'node') quickPalette.classList.remove('hidden');
+        else quickPalette.classList.add('hidden');
+    }
+    if (mobNodeStrip) {
+        if (mode === 'node') mobNodeStrip.classList.remove('hidden');
+        else mobNodeStrip.classList.add('hidden');
+    }
+    if (mobDrawingBanner) {
+        if (mode === 'cable') mobDrawingBanner.classList.remove('hidden');
+        else mobDrawingBanner.classList.add('hidden');
+    }
+    if (modeHintEl) {
+        const hints = {
+            pan: 'Geser peta bebas',
+            node: 'Tap peta untuk tambah titik',
+            cable: 'Tap titik/peta tarik kabel',
+            delete: 'Tap objek untuk hapus'
+        };
+        modeHintEl.innerText = hints[mode] || '';
     }
 
     const drawingBanner = document.getElementById('drawing-banner');
     const deleteBanner = document.getElementById('delete-banner');
 
     if (mode === 'cable') {
-        drawingBanner.classList.remove('hidden');
+        if (drawingBanner) drawingBanner.classList.remove('hidden');
         if (deleteBanner) deleteBanner.classList.add('hidden');
-        map.getContainer().style.cursor = 'crosshair';
+        if (map && map.getContainer()) map.getContainer().style.cursor = 'crosshair';
         updateDrawingBanner();
     } else {
-        if (cableGuidePolyline) {
+        if (cableGuidePolyline && map) {
             map.removeLayer(cableGuidePolyline);
             cableGuidePolyline = null;
         }
         if (mode === 'delete') {
             if (drawingBanner) drawingBanner.classList.add('hidden');
             if (deleteBanner) deleteBanner.classList.remove('hidden');
-            map.getContainer().style.cursor = 'not-allowed';
+            if (map && map.getContainer()) map.getContainer().style.cursor = 'not-allowed';
         } else if (mode === 'node') {
             if (drawingBanner) drawingBanner.classList.add('hidden');
             if (deleteBanner) deleteBanner.classList.add('hidden');
-            map.getContainer().style.cursor = 'pointer';
+            if (map && map.getContainer()) map.getContainer().style.cursor = 'pointer';
             if (typeof updateQuickNodeTypeUI === 'function') updateQuickNodeTypeUI();
         } else {
             if (drawingBanner) drawingBanner.classList.add('hidden');
             if (deleteBanner) deleteBanner.classList.add('hidden');
-            map.getContainer().style.cursor = '';
+            if (map && map.getContainer()) map.getContainer().style.cursor = '';
         }
     }
 }
 
 function updateDrawingBanner() {
+    const rawDist = activeCablePoints.length >= 2 ? Math.round(calculatePolylineDistance(activeCablePoints)) : 0;
+    const label = `${activeCablePoints.length} titik (${rawDist} m)`;
     const countEl = document.getElementById('active-point-count');
-    if (countEl) {
-        const rawDist = activeCablePoints.length >= 2 ? Math.round(calculatePolylineDistance(activeCablePoints)) : 0;
-        countEl.innerText = `${activeCablePoints.length} titik (${rawDist} m)`;
-    }
+    if (countEl) countEl.innerText = label;
+    const mobCountEl = document.getElementById('mobile-active-point-count');
+    if (mobCountEl) mobCountEl.innerText = label;
 }
 
 function undoLastCablePoint() {
@@ -505,7 +722,11 @@ function startCableFromNode(nodeId) {
     }
 
     setMode('cable');
-    switchTab('tab-input');
+    if (window.innerWidth < 768) {
+        showMobilePanel('map');
+    } else {
+        switchTab('tab-input');
+    }
 
     const fromEl = document.getElementById('cable-from-building');
     if (fromEl) fromEl.value = node.name;
@@ -516,10 +737,15 @@ function startCableFromNode(nodeId) {
     }
 
     addPointToActiveCable(node.lat, node.lng);
-    map.setView([node.lat, node.lng], 18);
+    setTimeout(() => {
+        if (map) {
+            map.invalidateSize();
+            map.setView([node.lat, node.lng], 18);
+        }
+    }, 60);
 
     if (typeof showToast === 'function') {
-        showToast(`🏢 Tarikan kabel dimulai dari "${node.name}". Klik rute jalan atau gedung tujuan.`);
+        showToast(`🏢 Tarikan kabel dimulai dari "${node.name}". Tap rute jalan atau gedung tujuan.`);
     }
 }
 
@@ -551,7 +777,11 @@ function continueDrawingCable(cableId) {
     }
 
     setMode('cable');
-    switchTab('tab-input');
+    if (window.innerWidth < 768) {
+        showMobilePanel('map');
+    } else {
+        switchTab('tab-input');
+    }
 
     const nameEl = document.getElementById('cable-name');
     if (nameEl) nameEl.value = cable.name;
@@ -854,6 +1084,10 @@ function getNodePopupHtml(node) {
 }
 
 function renderNodeMarker(node) {
+    if (!node || isNaN(parseFloat(node.lat)) || isNaN(parseFloat(node.lng))) return;
+    node.lat = parseFloat(node.lat);
+    node.lng = parseFloat(node.lng);
+
     if (nodeMarkers[node.id]) {
         map.removeLayer(nodeMarkers[node.id]);
         delete nodeMarkers[node.id];
@@ -1182,6 +1416,10 @@ function calculatePolylineDistance(pts) {
 }
 
 function renderCablePolyline(cable) {
+    if (!cable || !Array.isArray(cable.points) || cable.points.length < 2) return;
+    const validPts = cable.points.filter(p => Array.isArray(p) && !isNaN(p[0]) && !isNaN(p[1]));
+    if (validPts.length < 2) return;
+
     if (cablePolylines[cable.id]) {
         map.removeLayer(cablePolylines[cable.id]);
         delete cablePolylines[cable.id];
@@ -1191,21 +1429,21 @@ function renderCablePolyline(cable) {
         delete cableStreamPolylines[cable.id];
     }
 
-    // Default warna kabel: jika kabel berwarna oranye default lama (#f97316), ubah otomatis ke biru elektrik (#2563eb)
+    // Default warna kabel: jika kabel 24 Core lama masih memakai oranye (#f97316), ubah ke biru elektrik (#2563eb)
     let cableColor = cable.color || '#2563eb';
-    if (cableColor === '#f97316' || !cableColor) {
+    if (!cableColor || (cableColor === '#f97316' && !(cable.coreSpec && cable.coreSpec.toLowerCase().includes('drop')))) {
         cableColor = '#2563eb';
         cable.color = '#2563eb';
     }
 
-    const poly = L.polyline(cable.points, {
+    const poly = L.polyline(validPts, {
         color: cableColor,
         weight: 6,
         opacity: 0.95
     }).addTo(map);
 
     // Animasi Aliran Cahaya (Laser Stream Overlay)
-    const streamPoly = L.polyline(cable.points, {
+    const streamPoly = L.polyline(validPts, {
         color: '#67e8f9',
         weight: 3.5,
         opacity: 0.95,
@@ -1334,27 +1572,33 @@ function getCablePopupHtml(cable) {
         </div>
     `;
 
+    const hasRouteInfo = !!(cable.fromBuilding || cable.toBuilding || cable.powerSource || cable.powerNotes);
+    const routeHtml = hasRouteInfo ? `
+            <!-- Info Rute Gedung & Titik Power -->
+            <div class="bg-amber-50 p-2 rounded-lg border border-amber-200 text-slate-800 space-y-1">
+                ${(cable.fromBuilding || cable.toBuilding) ? `
+                <div class="font-bold text-xs text-amber-900 flex items-center gap-1.5">
+                    <i class="fa-solid fa-building-circle-arrow-right text-amber-600"></i>
+                    <span>${escapeHtml(cable.fromBuilding || 'Titik Awal')} ➔ ${escapeHtml(cable.toBuilding || 'Titik Akhir')}</span>
+                </div>` : ''}
+                ${cable.powerSource ? `
+                <div class="text-[11px] text-slate-700 flex items-center justify-between">
+                    <span><b>Titik Power:</b> ${escapeHtml(cable.powerSource)}</span>
+                </div>` : ''}
+                ${cable.powerNotes ? `<div class="text-[10px] text-slate-500 italic">Catatan Power: ${escapeHtml(cable.powerNotes)}</div>` : ''}
+            </div>` : '';
+
     return `
-        <div class="text-slate-800 text-xs space-y-2 min-w-[230px] max-w-[300px]">
-            <div class="flex items-center justify-between border-b pb-1.5">
-                <span class="font-bold text-sm text-slate-900">${escapeHtml(cable.name)}</span>
-                <span class="px-2 py-0.5 rounded text-[10px] font-semibold text-white shadow-sm" style="background:${cable.color}">${cable.coreSpec}</span>
+        <div class="text-slate-800 text-xs space-y-2 min-w-[210px] max-w-[290px]">
+            <div class="flex items-center justify-between gap-2 border-b pb-1.5">
+                <span class="font-bold text-sm text-slate-900 break-words">${escapeHtml(cable.name)}</span>
+                <span class="px-2 py-0.5 rounded text-[10px] font-semibold text-white shadow-sm flex-shrink-0" style="background:${cable.color}">${cable.coreSpec}</span>
             </div>
             <div class="space-y-1 text-slate-600">
                 <div><b>Jarak Peta:</b> ${cable.rawDistance} meter (${cable.points.length} titik sudut)</div>
                 <div><b>Total + Slack (${cable.slackPercent}%):</b> <span class="font-bold text-emerald-700">${cable.totalDistance} meter</span></div>
             </div>
-            <!-- Info Rute Gedung & Titik Power -->
-            <div class="bg-amber-50 p-2 rounded-lg border border-amber-200 text-slate-800 space-y-1">
-                <div class="font-bold text-xs text-amber-900 flex items-center gap-1.5">
-                    <i class="fa-solid fa-building-circle-arrow-right text-amber-600"></i>
-                    <span>${escapeHtml(cable.fromBuilding || 'Gedung A')} ➔ ${escapeHtml(cable.toBuilding || 'Gedung B')}</span>
-                </div>
-                <div class="text-[11px] text-slate-700 flex items-center justify-between">
-                    <span><b>Titik Power:</b> ${escapeHtml(cable.powerSource || 'Belum diatur')}</span>
-                </div>
-                ${cable.powerNotes ? `<div class="text-[10px] text-slate-500 italic">Catatan Power: ${escapeHtml(cable.powerNotes)}</div>` : ''}
-            </div>
+            ${routeHtml}
 
             ${descHtml}
             ${photoHtml}
@@ -1497,11 +1741,12 @@ function openEditCableModal(id) {
             <div>
                 <label class="text-slate-300 block mb-1 font-semibold">Kapasitas Kabel</label>
                 <select id="edit-cable-type" class="w-full bg-slate-800 border border-slate-600 rounded-lg px-2.5 py-1.5 text-white focus:outline-none focus:border-blue-500">
-                    <option value="12 Core|#3b82f6" ${cable.coreSpec.includes('12') ? 'selected' : ''}>12 Core (Biru)</option>
-                    <option value="24 Core|#f97316" ${cable.coreSpec.includes('24') ? 'selected' : ''}>24 Core (Oranye)</option>
-                    <option value="48 Core|#10b981" ${cable.coreSpec.includes('48') ? 'selected' : ''}>48 Core (Hijau)</option>
-                    <option value="96 Core|#a855f7" ${cable.coreSpec.includes('96') ? 'selected' : ''}>96 Core (Ungu)</option>
-                    <option value="Dropcore|#eab308" ${cable.coreSpec.includes('Drop') ? 'selected' : ''}>Dropcore (Kuning)</option>
+                    ${!['#2563eb', '#0284c7', '#10b981', '#a855f7', '#f97316'].includes((cable.color || '').toLowerCase()) ? `<option value="${escapeHtml(cable.coreSpec || '24 Core')}|${escapeHtml(cable.color)}" selected>${escapeHtml(cable.coreSpec || '24 Core')} (Warna Asli KMZ)</option>` : ''}
+                    <option value="24 Core|#2563eb" ${(cable.coreSpec || '').includes('24') && (cable.color || '').toLowerCase() === '#2563eb' ? 'selected' : ''}>24 Core (Biru Elektrik)</option>
+                    <option value="12 Core|#0284c7" ${(cable.coreSpec || '').includes('12') && (cable.color || '').toLowerCase() === '#0284c7' ? 'selected' : ''}>12 Core (Cyan)</option>
+                    <option value="48 Core|#10b981" ${(cable.coreSpec || '').includes('48') && (cable.color || '').toLowerCase() === '#10b981' ? 'selected' : ''}>48 Core (Hijau)</option>
+                    <option value="96 Core|#a855f7" ${(cable.coreSpec || '').includes('96') && (cable.color || '').toLowerCase() === '#a855f7' ? 'selected' : ''}>96 Core (Ungu)</option>
+                    <option value="Dropcore|#f97316" ${(cable.coreSpec || '').includes('Drop') && (cable.color || '').toLowerCase() === '#f97316' ? 'selected' : ''}>Dropcore (Oranye)</option>
                 </select>
             </div>
             <div>
@@ -1801,28 +2046,49 @@ function saveAndRefresh() {
     }
 }
 
+function formatCableLength(meters) {
+    const m = Math.round(meters || 0);
+    return m >= 1000 ? `${(m / 1000).toFixed(2)} km (${m} m)` : `${m} m`;
+}
+
 function updateUI() {
     const canWrite = typeof hasWritePermission === 'function' ? hasWritePermission() : false;
-    document.getElementById('count-badge').innerText = nodes.length + cables.length;
-    document.getElementById('stat-nodes').innerText = nodes.length;
+    const totalItems = nodes.length + cables.length;
+    const countBadgeEl = document.getElementById('count-badge');
+    if (countBadgeEl) countBadgeEl.innerText = totalItems;
+    const mobCountBadgeEl = document.getElementById('mob-count-badge');
+    if (mobCountBadgeEl) mobCountBadgeEl.innerText = totalItems;
 
-    const totalMeters = cables.reduce((acc, c) => acc + c.totalDistance, 0);
-    document.getElementById('stat-length').innerText = totalMeters >= 1000
-        ? (totalMeters / 1000).toFixed(2) + ' km'
-        : totalMeters + ' m';
+    const statNodesEl = document.getElementById('stat-nodes');
+    if (statNodesEl) statNodesEl.innerText = nodes.length;
+    const statCablesEl = document.getElementById('stat-cables');
+    if (statCablesEl) statCablesEl.innerText = cables.length;
 
-    // 1. List Titik pada Tab 2 (Grouped by Category / Type)
+    const totalMeters = cables.reduce((acc, c) => acc + (c.totalDistance || 0), 0);
+    const statLengthEl = document.getElementById('stat-length');
+    if (statLengthEl) {
+        statLengthEl.innerText = totalMeters >= 1000
+            ? (totalMeters / 1000).toFixed(2) + ' km'
+            : totalMeters + ' m';
+    }
+
+    const kmzListBanner = document.getElementById('tab-list-kmz-banner');
+    if (kmzListBanner) {
+        if (canWrite) kmzListBanner.classList.remove('hidden');
+        else kmzListBanner.classList.add('hidden');
+    }
+
+    // 1. Sub-Tab Titik Lokasi / Perangkat
     const nodeContainer = document.getElementById('node-list');
     const nodeBadge = document.getElementById('node-count-badge');
     const filterPillsEl = document.getElementById('node-filter-pills');
 
-    if (nodeBadge) nodeBadge.innerText = `${nodes.length} titik`;
+    if (nodeBadge) nodeBadge.innerText = `(${nodes.length})`;
 
-    // Filter pills kategori titik
     if (filterPillsEl) {
         const distinctTypes = Array.from(new Set(nodes.map(n => n.type)));
         let pillsHtml = `
-            <button onclick="filterNodeGroup('ALL')" class="px-2 py-0.5 rounded-full text-[10px] font-semibold transition ${nodeGroupFilter === 'ALL' ? 'bg-blue-600 text-white shadow' : 'bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700'}">
+            <button onclick="filterNodeGroup('ALL')" class="px-2.5 py-1 rounded-full text-[11px] font-semibold transition ${nodeGroupFilter === 'ALL' ? 'bg-blue-600 text-white shadow' : 'bg-slate-900 hover:bg-slate-700 text-slate-300 border border-slate-700'}">
                 Semua (${nodes.length})
             </button>
         `;
@@ -1830,8 +2096,8 @@ function updateUI() {
             const count = nodes.filter(n => n.type === t).length;
             const isSelected = nodeGroupFilter === t;
             pillsHtml += `
-                <button onclick="filterNodeGroup('${t}')" class="px-2 py-0.5 rounded-full text-[10px] font-semibold transition ${isSelected ? 'bg-blue-600 text-white shadow' : 'bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700'}">
-                    ${t} (${count})
+                <button onclick="filterNodeGroup('${escapeHtml(t)}')" class="px-2.5 py-1 rounded-full text-[11px] font-semibold transition ${isSelected ? 'bg-blue-600 text-white shadow' : 'bg-slate-900 hover:bg-slate-700 text-slate-300 border border-slate-700'}">
+                    ${escapeHtml(t)} (${count})
                 </button>
             `;
         });
@@ -1840,7 +2106,11 @@ function updateUI() {
 
     if (nodeContainer) {
         if (nodes.length === 0) {
-            nodeContainer.innerHTML = `<p class="text-slate-500 text-[11px] italic">Belum ada titik ditambahkan.</p>`;
+            nodeContainer.innerHTML = `<div class="bg-slate-900/70 p-4 rounded-xl border border-dashed border-slate-700 text-center text-slate-400 text-xs space-y-1.5">
+                <i class="fa-solid fa-location-dot text-blue-400 text-lg"></i>
+                <div>Belum ada titik lokasi / gedung.</div>
+                <div class="text-[11px] text-slate-500">Tambahkan titik di peta atau import dari file .KMZ / .KML.</div>
+            </div>`;
         } else {
             const filteredNodes = nodes.filter(n => {
                 const matchesFilter = nodeGroupFilter === 'ALL' || n.type === nodeGroupFilter;
@@ -1853,7 +2123,7 @@ function updateUI() {
             });
 
             if (filteredNodes.length === 0) {
-                nodeContainer.innerHTML = `<p class="text-slate-500 text-[11px] italic">Tidak ada titik yang sesuai pencarian / filter.</p>`;
+                nodeContainer.innerHTML = `<p class="text-slate-500 text-xs italic p-2">Tidak ada titik yang sesuai pencarian / filter.</p>`;
             } else {
                 const typeOrder = ['Gedung', 'OLT', 'Closure', 'Handhole', 'ODC', 'ODP', 'Tiang', 'POP'];
                 const allTypes = Array.from(new Set([...typeOrder, ...filteredNodes.map(n => n.type)]));
@@ -1868,38 +2138,55 @@ function updateUI() {
                     const chevronRotate = isCollapsed ? 'rotate(-90deg)' : 'rotate(0deg)';
 
                     const itemsHtml = groupItems.map(n => `
-                        <div class="bg-slate-900/90 p-2.5 rounded-lg border border-slate-700/80 space-y-1.5 hover:border-slate-600 transition">
-                            <div class="flex items-center justify-between">
-                                <div class="font-semibold text-white flex items-center gap-1.5 truncate mr-1">
-                                    <span class="w-2 h-2 rounded-full inline-block flex-shrink-0" style="background:${style.bg}"></span>
-                                    <span class="text-xs truncate">${escapeHtml(n.name)}</span>
+                        <div class="bg-slate-900 p-2.5 rounded-xl border border-slate-700/80 space-y-2 hover:border-slate-600 transition">
+                            <div class="flex items-start justify-between gap-2">
+                                <div class="min-w-0 flex-1">
+                                    <div class="font-bold text-white flex items-center gap-1.5 text-xs">
+                                        <span class="w-2.5 h-2.5 rounded-full inline-block flex-shrink-0" style="background:${style.bg}"></span>
+                                        <span class="break-words">${escapeHtml(n.name)}</span>
+                                    </div>
+                                    <div class="text-[11px] text-slate-400 mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                                        <span class="font-mono">${n.lat.toFixed(5)}, ${n.lng.toFixed(5)}</span>
+                                        ${n.note && n.note !== '-' ? `<span class="text-slate-300">• ${escapeHtml(n.note)}</span>` : ''}
+                                    </div>
                                 </div>
-                                <div class="flex items-center gap-1 flex-shrink-0">
-                                    <button onclick="openNodeSplicingModal('${n.id}')" title="Tabel Sambungan Core / Splicing (${(n.splices || []).length})" class="text-indigo-400 hover:text-indigo-300 p-1"><i class="fa-solid fa-arrows-split-up-and-left"></i></button>
-                                    ${canWrite ? `
-                                        <button onclick="startCableFromNode('${n.id}')" title="Tarik Jalur FO dari titik ini" class="text-emerald-400 hover:text-emerald-300 p-1"><i class="fa-solid fa-route"></i></button>
-                                        <button onclick="openEditNodeModal('${n.id}')" title="Edit Deskripsi & Foto" class="text-amber-400 hover:text-amber-300 p-1"><i class="fa-solid fa-pen-to-square"></i></button>
-                                    ` : ''}
-                                    <button onclick="map.setView([${n.lat}, ${n.lng}], 19)" title="Pusatkan Peta" class="text-blue-400 hover:text-blue-300 p-1"><i class="fa-solid fa-crosshairs"></i></button>
-                                    ${canWrite ? `
-                                        <button onclick="deleteNode('${n.id}')" title="Hapus" class="text-red-400 hover:text-red-300 p-1"><i class="fa-solid fa-trash"></i></button>
-                                    ` : ''}
-                                </div>
+                                <span class="px-1.5 py-0.5 rounded text-[10px] font-bold text-white flex-shrink-0" style="background:${style.bg}">${escapeHtml(n.type)}</span>
                             </div>
-                            <div class="text-[11px] text-slate-400 flex items-center justify-between">
-                                <span>${n.lat.toFixed(5)}, ${n.lng.toFixed(5)} • ${escapeHtml(n.note || '-')}</span>
-                                <div class="flex items-center gap-1.5 flex-shrink-0">
-                                    ${n.splices && n.splices.length > 0 ? `<span class="text-indigo-400 text-[10px] font-semibold bg-indigo-950/60 px-1.5 py-0.2 rounded border border-indigo-800/40"><i class="fa-solid fa-link mr-0.5"></i>${n.splices.length} splice</span>` : ''}
-                                    ${n.photos && n.photos.length > 0 ? `<span class="text-blue-400 text-[10px] font-semibold"><i class="fa-solid fa-camera mr-1"></i>${n.photos.length} foto</span>` : ''}
+
+                            ${(n.splices && n.splices.length > 0) || (n.photos && n.photos.length > 0) ? `
+                                <div class="flex flex-wrap items-center gap-1.5 text-[10px]">
+                                    ${n.splices && n.splices.length > 0 ? `<span class="text-indigo-300 font-semibold bg-indigo-950/60 px-2 py-0.5 rounded border border-indigo-800/40"><i class="fa-solid fa-link mr-1"></i>${n.splices.length} sambungan core</span>` : ''}
+                                    ${n.photos && n.photos.length > 0 ? `<span class="text-blue-300 font-semibold bg-blue-950/50 px-2 py-0.5 rounded border border-blue-800/40"><i class="fa-solid fa-camera mr-1"></i>${n.photos.length} foto</span>` : ''}
                                 </div>
+                            ` : ''}
+
+                            ${n.description ? `<p class="text-[11px] text-slate-300 bg-slate-800/80 p-2 rounded-lg border border-slate-700/60 leading-relaxed">${escapeHtml(n.description)}</p>` : ''}
+
+                            <div class="flex flex-wrap items-center gap-1.5 pt-1 border-t border-slate-800">
+                                <button onclick="focusNodeOnMap('${n.id}')" class="px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-[11px] font-bold flex items-center gap-1 shadow-sm transition">
+                                    <i class="fa-solid fa-map-pin"></i> Lihat di Peta
+                                </button>
+                                <button onclick="openNodeSplicingModal('${n.id}')" class="px-2 py-1 rounded-lg bg-indigo-950/80 hover:bg-indigo-900 text-indigo-300 border border-indigo-700/50 text-[11px] font-semibold flex items-center gap-1 transition">
+                                    <i class="fa-solid fa-arrows-split-up-and-left"></i> Splicing
+                                </button>
+                                ${canWrite ? `
+                                    <button onclick="startCableFromNode('${n.id}')" class="px-2 py-1 rounded-lg bg-emerald-950/80 hover:bg-emerald-900 text-emerald-300 border border-emerald-700/50 text-[11px] font-semibold flex items-center gap-1 transition">
+                                        <i class="fa-solid fa-route"></i> + Jalur
+                                    </button>
+                                    <button onclick="openEditNodeModal('${n.id}')" class="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-amber-300 border border-slate-700 text-[11px] font-semibold flex items-center gap-1 transition">
+                                        <i class="fa-solid fa-pen-to-square"></i> Edit
+                                    </button>
+                                    <button onclick="deleteNode('${n.id}')" class="px-2 py-1 rounded-lg bg-slate-800 hover:bg-red-950/70 text-red-400 border border-slate-700 text-[11px] font-semibold flex items-center gap-1 transition">
+                                        <i class="fa-solid fa-trash"></i> Hapus
+                                    </button>
+                                ` : ''}
                             </div>
-                            ${n.description ? `<p class="text-[11px] text-slate-300 bg-slate-800/80 p-1.5 rounded border border-slate-700/60 line-clamp-2">${escapeHtml(n.description)}</p>` : ''}
                         </div>
                     `).join('');
 
                     groupCards.push(`
                         <div class="bg-slate-950 rounded-xl border border-slate-800 overflow-hidden shadow-sm">
-                            <div class="p-2.5 bg-slate-900/90 flex items-center justify-between cursor-pointer hover:bg-slate-850 transition select-none" onclick="toggleNodeGroup('${t}')">
+                            <div class="p-2.5 bg-slate-900/90 flex items-center justify-between cursor-pointer hover:bg-slate-850 transition select-none" onclick="toggleNodeGroup('${escapeHtml(t)}')">
                                 <div class="flex items-center gap-2">
                                     <span class="w-6 h-6 rounded-lg flex items-center justify-center text-white text-xs shadow-sm" style="background:${style.bg}">
                                         <i class="fa-solid ${style.icon}"></i>
@@ -1911,7 +2198,7 @@ function updateUI() {
                                     <i class="fa-solid fa-chevron-down text-slate-400 text-xs transition-transform duration-200" style="transform:${chevronRotate}"></i>
                                 </div>
                             </div>
-                            <div class="${isCollapsed ? 'hidden' : 'p-2 space-y-1.5 bg-slate-950/60 border-t border-slate-800/80'}">
+                            <div class="${isCollapsed ? 'hidden' : 'p-2 space-y-2 bg-slate-950/60 border-t border-slate-800/80'}">
                                 ${itemsHtml}
                             </div>
                         </div>
@@ -1923,13 +2210,13 @@ function updateUI() {
         }
     }
 
-    // 2. Render Rekap Jalur per Gedung & Titik Power (Collapsible Cards)
+    // 2. Sub-Tab Rekap Jalur per Gedung & Titik Power
     const buildingContainer = document.getElementById('building-grouped-list');
     const buildingBadge = document.getElementById('building-count-badge');
     const datalist = document.getElementById('building-suggestions');
 
     const allBuildingNames = new Set();
-    nodes.filter(n => n.type === 'Gedung').forEach(n => allBuildingNames.add(n.name));
+    nodes.filter(n => n.type === 'Gedung' || n.type === 'POP').forEach(n => allBuildingNames.add(n.name));
     cables.forEach(c => {
         if (c.fromBuilding) allBuildingNames.add(c.fromBuilding);
         if (c.toBuilding) allBuildingNames.add(c.toBuilding);
@@ -1939,53 +2226,80 @@ function updateUI() {
         datalist.innerHTML = Array.from(allBuildingNames).map(b => `<option value="${escapeHtml(b)}">`).join('');
     }
 
+    const buildingsWithCables = Array.from(allBuildingNames).filter(bName =>
+        cables.some(c => c.fromBuilding === bName || c.toBuilding === bName)
+    );
+
     if (buildingBadge) {
-        buildingBadge.innerText = `${allBuildingNames.size} gedung`;
+        buildingBadge.innerText = `(${allBuildingNames.size})`;
     }
 
     if (buildingContainer) {
-        if (allBuildingNames.size === 0) {
-            buildingContainer.innerHTML = `<p class="text-slate-500 text-[11px] italic">Belum ada rute gedung yang diatur. Isi form "Dari Gedung" & "Ke Gedung" pada jalur FO.</p>`;
+        const displayBuildings = showEmptyBuildings
+            ? Array.from(allBuildingNames)
+            : (buildingsWithCables.length > 0 ? buildingsWithCables : Array.from(allBuildingNames));
+
+        if (displayBuildings.length === 0) {
+            buildingContainer.innerHTML = `<div class="bg-slate-900/70 p-4 rounded-xl border border-dashed border-slate-700 text-center text-slate-400 text-xs space-y-1">
+                <i class="fa-solid fa-building text-amber-400 text-lg"></i>
+                <div>Belum ada gedung yang terhubung ke jalur kabel.</div>
+                <div class="text-[11px] text-slate-500">Import file KMZ atau hubungkan ujung kabel ke titik gedung.</div>
+            </div>`;
         } else {
-            const buildingCards = Array.from(allBuildingNames).map(bName => {
+            const buildingCards = displayBuildings.map(bName => {
                 const connectedCables = cables.filter(c => c.fromBuilding === bName || c.toBuilding === bName);
+                const matchingNode = nodes.find(n => n.name === bName);
                 const isBCollapsed = !!collapsedBuildingCards[bName];
                 const bChevronRotate = isBCollapsed ? 'rotate(-90deg)' : 'rotate(0deg)';
+                const encodedName = encodeURIComponent(bName);
+
                 return `
                     <div class="bg-slate-950 rounded-xl border border-slate-800 overflow-hidden shadow-sm">
-                        <div class="p-2.5 bg-slate-900/90 flex items-center justify-between cursor-pointer hover:bg-slate-850 transition select-none" onclick="toggleBuildingCard('${escapeHtml(bName)}')">
-                            <span class="font-bold text-xs text-amber-400 flex items-center gap-1.5">
-                                <i class="fa-solid fa-building text-[11px]"></i> ${escapeHtml(bName)}
-                            </span>
-                            <div class="flex items-center gap-1.5">
-                                <span class="text-[10px] text-slate-400 bg-slate-800 px-1.5 py-0.5 rounded font-mono">${connectedCables.length} jalur FO</span>
+                        <div class="p-2.5 bg-slate-900/90 flex items-center justify-between gap-2 cursor-pointer hover:bg-slate-850 transition select-none" onclick="toggleBuildingCard('${encodedName}')">
+                            <div class="flex items-center gap-2 min-w-0">
+                                <span class="w-6 h-6 rounded-lg bg-amber-500/20 text-amber-400 flex items-center justify-center text-xs flex-shrink-0">
+                                    <i class="fa-solid fa-building"></i>
+                                </span>
+                                <span class="font-bold text-xs text-white break-words">${escapeHtml(bName)}</span>
+                            </div>
+                            <div class="flex items-center gap-1.5 flex-shrink-0">
+                                ${matchingNode ? `
+                                    <button type="button" onclick="event.stopPropagation(); focusNodeOnMap('${matchingNode.id}')" class="px-2 py-0.5 rounded bg-blue-600/80 hover:bg-blue-500 text-white text-[10px] font-bold">
+                                        Peta
+                                    </button>
+                                ` : ''}
+                                <span class="text-[10px] ${connectedCables.length > 0 ? 'text-emerald-300 bg-emerald-500/15 border border-emerald-500/30' : 'text-slate-400 bg-slate-800'} px-2 py-0.5 rounded-full font-semibold">${connectedCables.length} jalur</span>
                                 <i class="fa-solid fa-chevron-down text-slate-400 text-xs transition-transform duration-200" style="transform:${bChevronRotate}"></i>
                             </div>
                         </div>
-                        <div class="${isBCollapsed ? 'hidden' : 'p-2 space-y-1 bg-slate-950/60 border-t border-slate-800/80'}">
-                            ${connectedCables.length === 0 ? '<div class="text-[10px] text-slate-500 italic p-1">Belum ada jalur terhubung.</div>' : connectedCables.map(c => {
+                        <div class="${isBCollapsed ? 'hidden' : 'p-2 space-y-2 bg-slate-950/60 border-t border-slate-800/80'}">
+                            ${connectedCables.length === 0 ? '<div class="text-[11px] text-slate-500 italic p-1.5">Belum ada jalur kabel terhubung ke gedung ini.</div>' : connectedCables.map(c => {
                                 const isOrigin = c.fromBuilding === bName;
-                                const otherEnd = isOrigin ? (c.toBuilding || 'Tujuan') : (c.fromBuilding || 'Asal');
-                                const directionIcon = isOrigin ? 'fa-arrow-right text-emerald-400' : 'fa-arrow-left text-blue-400';
+                                const directionBadge = isOrigin
+                                    ? `<span class="text-[10px] px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 font-semibold"><i class="fa-solid fa-arrow-right mr-1"></i>Keluar ke: <b>${escapeHtml(c.toBuilding || 'Ujung Jalur')}</b></span>`
+                                    : `<span class="text-[10px] px-2 py-0.5 rounded bg-blue-500/15 text-blue-300 border border-blue-500/30 font-semibold"><i class="fa-solid fa-arrow-left mr-1"></i>Masuk dari: <b>${escapeHtml(c.fromBuilding || 'Pangkal Jalur')}</b></span>`;
                                 return `
-                                    <div class="flex items-center justify-between text-[11px] bg-slate-900/80 p-1.5 rounded border border-slate-800">
-                                        <div class="flex items-center gap-1.5 overflow-hidden">
-                                            <i class="fa-solid ${directionIcon} text-[10px]"></i>
-                                            <span class="text-white font-medium truncate">${escapeHtml(otherEnd)}</span>
-                                            <span class="text-[10px] text-slate-400 font-mono">(${c.totalDistance}m)</span>
+                                    <div class="bg-slate-900 p-2.5 rounded-xl border border-slate-800 space-y-1.5">
+                                        <div class="flex items-start justify-between gap-2">
+                                            <div class="flex items-center gap-1.5 min-w-0">
+                                                <span class="w-2.5 h-2.5 rounded-full flex-shrink-0" style="background:${c.color || '#2563eb'}"></span>
+                                                <span class="font-bold text-white text-xs break-words">${escapeHtml(c.name)}</span>
+                                            </div>
+                                            <span class="text-[11px] text-emerald-400 font-bold whitespace-nowrap flex-shrink-0">${formatCableLength(c.totalDistance)}</span>
                                         </div>
-                                        <div class="flex items-center gap-1">
-                                            <span class="text-[9px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 font-semibold truncate max-w-[100px]" title="${escapeHtml(c.powerSource || 'Power')}">
-                                                ⚡ ${escapeHtml(c.powerSource || 'Power')}
-                                            </span>
+                                        <div class="flex flex-wrap items-center gap-1.5">
+                                            ${directionBadge}
+                                            ${c.powerSource ? `<span class="text-[10px] px-2 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30 font-medium">⚡ ${escapeHtml(c.powerSource)}</span>` : ''}
+                                        </div>
+                                        <div class="flex flex-wrap items-center gap-1.5 pt-1">
+                                            <button onclick="focusCableOnMap('${c.id}')" class="px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-[11px] font-bold flex items-center gap-1">
+                                                <i class="fa-solid fa-eye"></i> Lihat di Peta
+                                            </button>
                                             ${canWrite ? `
-                                                <button onclick="continueDrawingCable('${c.id}')" title="Sambung / Teruskan Jalur Ini" class="text-emerald-400 hover:text-emerald-300 px-1">
-                                                    <i class="fa-solid fa-plus-circle text-[10px]"></i>
+                                                <button onclick="continueDrawingCable('${c.id}')" class="px-2 py-1 rounded-lg bg-emerald-950/80 hover:bg-emerald-900 text-emerald-300 border border-emerald-700/50 text-[11px] font-semibold flex items-center gap-1">
+                                                    <i class="fa-solid fa-plus-circle"></i> Sambung
                                                 </button>
                                             ` : ''}
-                                            <button onclick="map.fitBounds(cablePolylines['${c.id}'].getBounds())" title="Lihat di Peta" class="text-blue-400 hover:text-blue-300 px-1">
-                                                <i class="fa-solid fa-eye text-[10px]"></i>
-                                            </button>
                                         </div>
                                     </div>
                                 `;
@@ -1998,16 +2312,43 @@ function updateUI() {
         }
     }
 
-    // 3. List Kabel pada Tab 2 (Grouped by Kapasitas Core Spec)
+    // 3. Sub-Tab Daftar Jalur Kabel FO (Default & Terjelas)
     const cableContainer = document.getElementById('cable-list');
     const cableBadge = document.getElementById('cable-count-badge');
-    if (cableBadge) cableBadge.innerText = `${cables.length} jalur`;
+    const cableFilterPills = document.getElementById('cable-filter-pills');
+    if (cableBadge) cableBadge.innerText = `(${cables.length})`;
+
+    if (cableFilterPills) {
+        const distinctSpecs = Array.from(new Set(cables.map(c => c.coreSpec || '24 Core')));
+        let cPills = `
+            <button onclick="filterCableGroup('ALL')" class="px-2.5 py-1 rounded-full text-[11px] font-semibold transition ${cableFilterSpec === 'ALL' ? 'bg-emerald-600 text-white shadow' : 'bg-slate-900 hover:bg-slate-700 text-slate-300 border border-slate-700'}">
+                Semua (${cables.length})
+            </button>
+        `;
+        distinctSpecs.forEach(spec => {
+            const cnt = cables.filter(c => (c.coreSpec || '24 Core') === spec).length;
+            const active = cableFilterSpec === spec;
+            cPills += `
+                <button onclick="filterCableGroup('${escapeHtml(spec)}')" class="px-2.5 py-1 rounded-full text-[11px] font-semibold transition ${active ? 'bg-emerald-600 text-white shadow' : 'bg-slate-900 hover:bg-slate-700 text-slate-300 border border-slate-700'}">
+                    ${escapeHtml(spec)} (${cnt})
+                </button>
+            `;
+        });
+        cableFilterPills.innerHTML = cPills;
+    }
 
     if (cableContainer) {
         if (cables.length === 0) {
-            cableContainer.innerHTML = `<p class="text-slate-500 text-[11px] italic">Belum ada jalur kabel FO.</p>`;
+            cableContainer.innerHTML = `<div class="bg-slate-900/70 p-4 rounded-xl border border-dashed border-slate-700 text-center text-slate-400 text-xs space-y-2">
+                <i class="fa-solid fa-route text-emerald-400 text-xl"></i>
+                <div class="font-semibold text-white">Belum ada jalur kabel FO</div>
+                <div class="text-[11px] text-slate-400">Import file <b>.KMZ / .KML</b> atau gambar jalur langsung di peta.</div>
+                ${canWrite ? `<button onclick="triggerKmzImportPicker()" class="mt-1 px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-bold text-xs inline-flex items-center gap-1.5"><i class="fa-solid fa-file-import"></i> Import File KMZ</button>` : ''}
+            </div>`;
         } else {
             const filteredCables = cables.filter(c => {
+                const matchesSpec = cableFilterSpec === 'ALL' || (c.coreSpec || '24 Core') === cableFilterSpec;
+                if (!matchesSpec) return false;
                 if (!cableGroupSearch) return true;
                 const q = cableGroupSearch;
                 return (c.name && c.name.toLowerCase().includes(q)) ||
@@ -2019,86 +2360,75 @@ function updateUI() {
             });
 
             if (filteredCables.length === 0) {
-                cableContainer.innerHTML = `<p class="text-slate-500 text-[11px] italic">Tidak ada jalur FO yang sesuai pencarian.</p>`;
+                cableContainer.innerHTML = `<p class="text-slate-500 text-xs italic p-2">Tidak ada jalur FO yang sesuai pencarian.</p>`;
             } else {
-                const specOrder = ['12 Core', '24 Core', '48 Core', '96 Core', 'Dropcore'];
-                const existingSpecs = Array.from(new Set(filteredCables.map(c => c.coreSpec)));
-                const allSpecs = Array.from(new Set([...specOrder.filter(s => existingSpecs.some(es => es.includes(s))), ...existingSpecs]));
-
-                const cableGroupCards = [];
-
-                allSpecs.forEach(spec => {
-                    const groupCables = filteredCables.filter(c => c.coreSpec === spec || (spec !== 'Lainnya' && c.coreSpec.includes(spec)));
-                    if (groupCables.length === 0) return;
-
-                    const groupColor = groupCables[0].color || '#3b82f6';
-                    const groupMeters = groupCables.reduce((acc, c) => acc + c.totalDistance, 0);
-                    const isCollapsed = !!collapsedCableGroups[spec];
-                    const chevronRotate = isCollapsed ? 'rotate(-90deg)' : 'rotate(0deg)';
-
-                    const cablesHtml = groupCables.map(c => `
-                        <div class="bg-slate-900 p-2.5 rounded-lg border border-slate-700 space-y-1.5 hover:border-slate-600 transition">
-                            <div class="flex items-center justify-between">
-                                <div class="font-semibold text-white flex items-center gap-1.5 truncate mr-1">
-                                    <span class="w-2.5 h-2.5 rounded-full inline-block flex-shrink-0" style="background:${c.color}"></span>
-                                    <span class="truncate text-xs">${escapeHtml(c.name)}</span>
+                cableContainer.innerHTML = filteredCables.map(c => {
+                    const hasEndpointNames = !!(c.fromBuilding || c.toBuilding);
+                    const ptsCount = Array.isArray(c.points) ? c.points.length : 0;
+                    return `
+                        <div class="bg-slate-900 p-3 rounded-xl border border-slate-700/90 space-y-2 hover:border-slate-600 transition shadow-sm">
+                            <!-- Nama & Kapasitas -->
+                            <div class="flex items-start justify-between gap-2">
+                                <div class="flex items-start gap-2 min-w-0 flex-1">
+                                    <span class="w-3 h-3 rounded-full mt-0.5 flex-shrink-0 border border-white/30" style="background:${c.color || '#2563eb'}"></span>
+                                    <div class="min-w-0">
+                                        <div class="font-bold text-white text-xs leading-snug break-words">${escapeHtml(c.name)}</div>
+                                        <div class="text-[11px] text-slate-400 mt-0.5">
+                                            Panjang: <b class="text-emerald-400">${formatCableLength(c.totalDistance)}</b>
+                                            ${c.slackPercent ? `<span class="text-slate-500">• Slack ${c.slackPercent}%</span>` : ''}
+                                        </div>
+                                    </div>
                                 </div>
-                                <div class="flex items-center gap-1 flex-shrink-0">
-                                    ${canWrite ? `
-                                        <button onclick="continueDrawingCable('${c.id}')" title="Sambung / Lanjutkan Tarikan Jalur" class="text-emerald-400 hover:text-emerald-300 p-1"><i class="fa-solid fa-plus-circle"></i></button>
-                                    ` : ''}
-                                    <button onclick="openOtdrModal('${c.id}')" title="OTDR Titik Putus" class="text-red-400 hover:text-red-300 p-1"><i class="fa-solid fa-triangle-exclamation"></i></button>
-                                    <button onclick="openCoreMatrixModal('${c.id}')" title="12 Core & Tube" class="text-purple-400 hover:text-purple-300 p-1"><i class="fa-solid fa-palette"></i></button>
-                                    ${canWrite ? `
-                                        <button onclick="startEditingCableRoute('${c.id}')" title="Edit Titik Rute & Relokasi" class="text-amber-400 hover:text-amber-300 p-1"><i class="fa-solid fa-bezier-curve"></i></button>
-                                        <button onclick="openEditCableModal('${c.id}')" title="Edit Info & Foto" class="text-blue-400 hover:text-blue-300 p-1"><i class="fa-solid fa-pen-to-square"></i></button>
-                                    ` : ''}
-                                    <button onclick="map.fitBounds(cablePolylines['${c.id}'].getBounds())" title="Pusatkan Jalur" class="text-slate-400 hover:text-slate-200 p-1"><i class="fa-solid fa-expand"></i></button>
-                                    ${canWrite ? `
-                                        <button onclick="deleteCable('${c.id}')" title="Hapus" class="text-red-400 hover:text-red-300 p-1"><i class="fa-solid fa-trash"></i></button>
-                                    ` : ''}
-                                </div>
+                                <span class="px-2 py-0.5 rounded text-[10px] font-bold text-white flex-shrink-0 shadow-sm" style="background:${c.color || '#2563eb'}">${escapeHtml(c.coreSpec || '24 Core')}</span>
                             </div>
 
-                            <!-- Rute Antar Gedung & Power -->
-                            <div class="bg-slate-950 p-2 rounded border border-slate-800 flex items-center justify-between text-[11px]">
-                                <div class="flex items-center gap-1 text-amber-300 font-semibold truncate mr-1">
-                                    <i class="fa-solid fa-building-circle-arrow-right text-[10px] text-amber-400 flex-shrink-0"></i>
-                                    <span class="truncate">${escapeHtml(c.fromBuilding || 'Gedung A')} ➔ ${escapeHtml(c.toBuilding || 'Gedung B')}</span>
+                            <!-- Rute Gedung / Info Titik -->
+                            ${hasEndpointNames ? `
+                                <div class="bg-slate-950/90 px-2.5 py-1.5 rounded-lg border border-amber-500/25 flex flex-wrap items-center justify-between gap-1.5 text-[11px]">
+                                    <div class="flex items-center gap-1.5 text-amber-300 font-semibold">
+                                        <i class="fa-solid fa-building-circle-arrow-right text-[11px] text-amber-400"></i>
+                                        <span>${escapeHtml(c.fromBuilding || 'Titik Awal')} ➔ ${escapeHtml(c.toBuilding || 'Titik Akhir')}</span>
+                                    </div>
+                                    ${c.powerSource ? `<span class="text-[10px] px-2 py-0.5 rounded bg-amber-500/15 text-amber-300 font-medium">⚡ ${escapeHtml(c.powerSource)}</span>` : ''}
                                 </div>
-                                <span class="text-[9px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 font-medium whitespace-nowrap">
-                                    ⚡ ${escapeHtml(c.powerSource || 'Power')}
-                                </span>
-                            </div>
+                            ` : `
+                                <div class="text-[11px] text-slate-400 bg-slate-950/60 px-2.5 py-1 rounded-lg border border-slate-800 flex items-center justify-between">
+                                    <span><i class="fa-solid fa-location-arrow text-slate-500 mr-1"></i> ${ptsCount} titik koordinat rute</span>
+                                    ${c.photos && c.photos.length > 0 ? `<span class="text-emerald-400 font-semibold"><i class="fa-solid fa-camera mr-1"></i>${c.photos.length} foto</span>` : ''}
+                                </div>
+                            `}
 
-                            <div class="text-[11px] text-slate-400 flex items-center justify-between">
-                                <span>${c.coreSpec} • <b>${c.totalDistance} m</b> (Peta: ${c.rawDistance}m)</span>
-                                ${c.photos && c.photos.length > 0 ? `<span class="text-emerald-400 text-[10px] font-semibold"><i class="fa-solid fa-camera mr-1"></i>${c.photos.length} foto</span>` : ''}
-                            </div>
-                            ${c.description ? `<p class="text-[11px] text-slate-300 bg-slate-800/80 p-1.5 rounded border border-slate-700/60 line-clamp-2">${escapeHtml(c.description)}</p>` : ''}
-                        </div>
-                    `).join('');
+                            ${c.description ? `<p class="text-[11px] text-slate-300 bg-slate-800/70 p-2 rounded-lg border border-slate-700/60 leading-relaxed">${escapeHtml(c.description)}</p>` : ''}
 
-                    cableGroupCards.push(`
-                        <div class="bg-slate-950 rounded-xl border border-slate-800 overflow-hidden shadow-sm">
-                            <div class="p-2.5 bg-slate-900/90 flex items-center justify-between cursor-pointer hover:bg-slate-850 transition select-none" onclick="toggleCableGroup('${spec}')">
-                                <div class="flex items-center gap-2">
-                                    <span class="w-3 h-3 rounded-full flex-shrink-0" style="background:${groupColor}"></span>
-                                    <span class="font-bold text-xs text-white">${escapeHtml(spec)}</span>
-                                </div>
-                                <div class="flex items-center gap-1.5">
-                                    <span class="text-[10px] px-2 py-0.5 rounded-full bg-slate-800 text-slate-300 font-medium font-mono">${groupCables.length} jalur • ${groupMeters} m</span>
-                                    <i class="fa-solid fa-chevron-down text-slate-400 text-xs transition-transform duration-200" style="transform:${chevronRotate}"></i>
-                                </div>
-                            </div>
-                            <div class="${isCollapsed ? 'hidden' : 'p-2 space-y-1.5 bg-slate-950/60 border-t border-slate-800/80'}">
-                                ${cablesHtml}
+                            <!-- Tombol Aksi Berlabel Jelas -->
+                            <div class="flex flex-wrap items-center gap-1.5 pt-1 border-t border-slate-800">
+                                <button onclick="focusCableOnMap('${c.id}')" class="px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-[11px] font-bold flex items-center gap-1 shadow-sm transition">
+                                    <i class="fa-solid fa-eye"></i> Lihat di Peta
+                                </button>
+                                <button onclick="openOtdrModal('${c.id}')" class="px-2 py-1 rounded-lg bg-red-950/70 hover:bg-red-900 text-red-300 border border-red-700/50 text-[11px] font-semibold flex items-center gap-1 transition">
+                                    <i class="fa-solid fa-triangle-exclamation"></i> OTDR
+                                </button>
+                                <button onclick="openCoreMatrixModal('${c.id}')" class="px-2 py-1 rounded-lg bg-purple-950/70 hover:bg-purple-900 text-purple-300 border border-purple-700/50 text-[11px] font-semibold flex items-center gap-1 transition">
+                                    <i class="fa-solid fa-palette"></i> Core
+                                </button>
+                                ${canWrite ? `
+                                    <button onclick="startEditingCableRoute('${c.id}')" class="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-amber-300 border border-slate-700 text-[11px] font-semibold flex items-center gap-1 transition">
+                                        <i class="fa-solid fa-bezier-curve"></i> Rute
+                                    </button>
+                                    <button onclick="openEditCableModal('${c.id}')" class="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-sky-300 border border-slate-700 text-[11px] font-semibold flex items-center gap-1 transition">
+                                        <i class="fa-solid fa-pen-to-square"></i> Edit
+                                    </button>
+                                    <button onclick="continueDrawingCable('${c.id}')" class="px-2 py-1 rounded-lg bg-emerald-950/70 hover:bg-emerald-900 text-emerald-300 border border-emerald-700/50 text-[11px] font-semibold flex items-center gap-1 transition">
+                                        <i class="fa-solid fa-plus-circle"></i> Sambung
+                                    </button>
+                                    <button onclick="deleteCable('${c.id}')" class="px-2 py-1 rounded-lg bg-slate-800 hover:bg-red-950/70 text-red-400 border border-slate-700 text-[11px] font-semibold flex items-center gap-1 transition">
+                                        <i class="fa-solid fa-trash"></i> Hapus
+                                    </button>
+                                ` : ''}
                             </div>
                         </div>
-                    `);
-                });
-
-                cableContainer.innerHTML = cableGroupCards.join('');
+                    `;
+                }).join('');
             }
         }
     }
@@ -2112,28 +2442,20 @@ function updateUI() {
             quickListEl.innerHTML = `<p class="text-slate-500 text-[11px] italic">Belum ada jalur FO.</p>`;
         } else {
             quickListEl.innerHTML = cables.map(c => `
-                <div class="bg-slate-900/90 p-1.5 rounded-lg border border-slate-700/80 flex items-center justify-between gap-1 text-[11px]">
-                    <div class="flex items-center gap-1.5 overflow-hidden">
-                        <span class="w-2.5 h-2.5 rounded-full flex-shrink-0" style="background:${c.color}"></span>
-                        <div class="truncate max-w-[105px]">
-                            <div class="font-medium text-white truncate" title="${escapeHtml(c.name)}">${escapeHtml(c.name)}</div>
-                            ${c.fromBuilding || c.toBuilding ? `<div class="text-[9px] text-amber-300 truncate">${escapeHtml(c.fromBuilding || '?')} ➔ ${escapeHtml(c.toBuilding || '?')}</div>` : ''}
+                <div class="bg-slate-900/90 p-2 rounded-lg border border-slate-700/80 flex items-center justify-between gap-2 text-[11px]">
+                    <div class="flex items-center gap-2 min-w-0 flex-1 cursor-pointer" onclick="focusCableOnMap('${c.id}')">
+                        <span class="w-2.5 h-2.5 rounded-full flex-shrink-0" style="background:${c.color || '#2563eb'}"></span>
+                        <div class="min-w-0">
+                            <div class="font-semibold text-white truncate">${escapeHtml(c.name)}</div>
+                            <div class="text-[10px] text-slate-400">${c.totalDistance} m${(c.fromBuilding || c.toBuilding) ? ` • ${escapeHtml(c.fromBuilding || '?')} ➔ ${escapeHtml(c.toBuilding || '?')}` : ''}</div>
                         </div>
-                        <span class="text-[10px] text-slate-400 font-mono">(${c.totalDistance}m)</span>
                     </div>
                     <div class="flex items-center gap-1 flex-shrink-0">
+                        <button onclick="focusCableOnMap('${c.id}')" title="Lihat di Peta" class="text-blue-400 hover:text-blue-300 p-1"><i class="fa-solid fa-eye"></i></button>
                         ${canWrite ? `
-                            <button onclick="continueDrawingCable('${c.id}')" title="Sambung / Lanjutkan Tarikan Jalur" class="text-emerald-400 hover:text-emerald-300 p-0.5"><i class="fa-solid fa-plus-circle"></i></button>
-                            <button onclick="openOtdrModal('${c.id}')" title="OTDR Titik Putus" class="text-red-400 hover:text-red-300 p-0.5"><i class="fa-solid fa-triangle-exclamation"></i></button>
-                            <button onclick="openCoreMatrixModal('${c.id}')" title="12 Core FO" class="text-purple-400 hover:text-purple-300 p-0.5"><i class="fa-solid fa-palette"></i></button>
-                            <button onclick="startEditingCableRoute('${c.id}')" title="Edit Titik & Relokasi" class="text-amber-400 hover:text-amber-300 p-0.5"><i class="fa-solid fa-bezier-curve"></i></button>
-                            <button onclick="openEditCableModal('${c.id}')" title="Edit Info" class="text-blue-400 hover:text-blue-300 p-0.5"><i class="fa-solid fa-pen-to-square"></i></button>
-                            <button onclick="deleteCable('${c.id}')" title="Hapus Jalur Ini" class="text-red-400 hover:text-red-300 p-0.5"><i class="fa-solid fa-trash"></i></button>
-                        ` : `
-                            <button onclick="openOtdrModal('${c.id}')" title="OTDR Titik Putus" class="text-red-400 hover:text-red-300 p-0.5"><i class="fa-solid fa-triangle-exclamation"></i></button>
-                            <button onclick="openCoreMatrixModal('${c.id}')" title="12 Core FO" class="text-purple-400 hover:text-purple-300 p-0.5"><i class="fa-solid fa-palette"></i></button>
-                            <button onclick="map.fitBounds(cablePolylines['${c.id}'].getBounds())" title="Pusatkan Jalur" class="text-slate-400 hover:text-slate-200 p-0.5"><i class="fa-solid fa-expand"></i></button>
-                        `}
+                            <button onclick="openEditCableModal('${c.id}')" title="Edit Info" class="text-amber-400 hover:text-amber-300 p-1"><i class="fa-solid fa-pen-to-square"></i></button>
+                            <button onclick="deleteCable('${c.id}')" title="Hapus" class="text-red-400 hover:text-red-300 p-1"><i class="fa-solid fa-trash"></i></button>
+                        ` : ''}
                     </div>
                 </div>
             `).join('');
@@ -2142,16 +2464,36 @@ function updateUI() {
 }
 
 function switchTab(tabId) {
+    if (tabId && !tabId.startsWith('tab-')) {
+        tabId = 'tab-' + tabId;
+    }
     ['tab-input', 'tab-list', 'tab-export'].forEach(id => {
-        document.getElementById(id).classList.add('hidden');
+        const el = document.getElementById(id);
+        if (el) el.classList.add('hidden');
     });
     ['tab-btn-input', 'tab-btn-list', 'tab-btn-export'].forEach(id => {
-        document.getElementById(id).className = "flex-1 py-2.5 border-b-2 border-transparent text-slate-400 hover:text-slate-200";
+        const btn = document.getElementById(id);
+        if (btn) btn.className = "flex-1 py-2.5 border-b-2 border-transparent text-slate-400 hover:text-slate-200";
     });
 
-    document.getElementById(tabId).classList.remove('hidden');
+    const targetPanel = document.getElementById(tabId);
+    if (targetPanel) targetPanel.classList.remove('hidden');
     const btnId = tabId.replace('tab-', 'tab-btn-');
-    document.getElementById(btnId).className = "flex-1 py-2.5 border-b-2 border-blue-500 text-blue-400";
+    const activeBtn = document.getElementById(btnId);
+    if (activeBtn) activeBtn.className = "flex-1 py-2.5 border-b-2 border-blue-500 text-blue-400";
+
+    // Pada HP, tampilkan panel mode peta hanya di Tab Input agar Data & KMZ lebih lega
+    const modeSection = document.getElementById('sidebar-mode-section');
+    if (modeSection) {
+        if (tabId === 'tab-input') {
+            modeSection.className = 'p-2.5 sm:p-3 bg-slate-800/90 border-b border-slate-700 flex-shrink-0';
+        } else {
+            modeSection.className = 'hidden md:block p-2.5 sm:p-3 bg-slate-800/90 border-b border-slate-700 flex-shrink-0';
+        }
+    }
+    if (typeof updateMobileBottomNavUI === 'function') {
+        updateMobileBottomNavUI(tabId);
+    }
 }
 
 // --- 8. PENCARIAN LOKASI & EKSPOR ---
@@ -2162,7 +2504,20 @@ async function searchLocation() {
         const res = await fetch(`https://nominatim.openstreetmap.org/search?format=json&countrycodes=id&q=${encodeURIComponent(q)}`);
         const data = await res.json();
         if (data && data.length > 0) {
-            map.setView([parseFloat(data[0].lat), parseFloat(data[0].lon)], 16);
+            const lat = parseFloat(data[0].lat);
+            const lon = parseFloat(data[0].lon);
+            if (window.innerWidth < 768) {
+                showMobilePanel('map');
+            }
+            setTimeout(() => {
+                if (map) {
+                    map.invalidateSize();
+                    map.setView([lat, lon], 16);
+                }
+            }, window.innerWidth < 768 ? 90 : 0);
+            if (typeof showToast === 'function') {
+                showToast(`📍 Lokasi ditemukan: ${data[0].display_name.split(',')[0]}`);
+            }
         } else {
             alert('Lokasi tidak ditemukan.');
         }
@@ -2311,8 +2666,10 @@ function exportKMZ() {
         const a = document.createElement('a');
         a.href = url;
         a.download = 'jalur_fo_network.kmz';
+        document.body.appendChild(a);
         a.click();
-        URL.revokeObjectURL(url);
+        document.body.removeChild(a);
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
 
         if (typeof showToast === 'function') {
             showToast('🌍 Berhasil mengunduh file KMZ (Google Earth).');
@@ -2355,13 +2712,8 @@ function importJSON(event) {
     reader.onload = function(e) {
         try {
             const parsed = JSON.parse(e.target.result);
-            clearAllData(false);
-            nodes = parsed.nodes || [];
-            cables = parsed.cables || [];
-            nodes.forEach(renderNodeMarker);
-            cables.forEach(renderCablePolyline);
+            setNetworkData(parsed.nodes || [], parsed.cables || [], null, true);
             saveAndRefresh();
-            if (nodes.length > 0) map.setView([nodes[0].lat, nodes[0].lng], 16);
         } catch (err) {
             alert('File JSON tidak valid.');
         }
@@ -2375,8 +2727,10 @@ function downloadFile(content, filename, mimeType) {
     const a = document.createElement('a');
     a.href = url;
     a.download = filename;
+    document.body.appendChild(a);
     a.click();
-    URL.revokeObjectURL(url);
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 function clearAllData(confirmAsk = true) {
@@ -2393,10 +2747,12 @@ function clearAllData(confirmAsk = true) {
         }
     }
     if (typeof finishEditingCableRoute === 'function') finishEditingCableRoute(false);
-    Object.values(nodeMarkers).forEach(m => map.removeLayer(m));
-    Object.values(cablePolylines).forEach(p => map.removeLayer(p));
+    Object.values(nodeMarkers).forEach(m => { try { map.removeLayer(m); } catch (e) {} });
+    Object.values(cablePolylines).forEach(p => { try { map.removeLayer(p); } catch (e) {} });
+    Object.values(cableStreamPolylines).forEach(p => { try { map.removeLayer(p); } catch (e) {} });
     nodeMarkers = {};
     cablePolylines = {};
+    cableStreamPolylines = {};
     nodes = [];
     cables = [];
     resetTempCable();
@@ -2505,6 +2861,13 @@ window.setNetworkData = setNetworkData;
     window.switchTutorialTab = switchTutorialTab;
     window.selectNodeType = selectNodeType;
     window.updateQuickNodeTypeUI = updateQuickNodeTypeUI;
+    window.focusNodeOnMap = focusNodeOnMap;
+    window.focusCableOnMap = focusCableOnMap;
+    window.switchDataSubTab = switchDataSubTab;
+    window.showMobilePanel = showMobilePanel;
+    window.toggleShowEmptyBuildings = toggleShowEmptyBuildings;
+    window.filterCableGroup = filterCableGroup;
+    window.updateMobileBottomNavUI = updateMobileBottomNavUI;
 
     if (typeof updateQuickNodeTypeUI === 'function') {
         updateQuickNodeTypeUI();
@@ -2513,6 +2876,22 @@ window.setNetworkData = setNetworkData;
     if (typeof applyCableFlowState === 'function') {
         applyCableFlowState();
     }
+
+    if (typeof showMobilePanel === 'function') {
+        showMobilePanel('map');
+    }
+
+    window.addEventListener('resize', () => {
+        if (window.innerWidth < 768) {
+            showMobilePanel(activeMobilePanel || 'map');
+        } else {
+            const sb = document.getElementById('sidebar-panel');
+            const mp = document.getElementById('map-panel');
+            if (sb) { sb.classList.remove('hidden'); sb.classList.add('flex'); }
+            if (mp) { mp.classList.remove('hidden'); mp.classList.add('flex'); }
+            if (map) map.invalidateSize();
+        }
+    });
 
     // Inisialisasi Auth & terapkan hak akses UI sebelum render data awal
     if (typeof initAuth === 'function') {
@@ -2538,7 +2917,11 @@ window.setNetworkData = setNetworkData;
             nodes.forEach(renderNodeMarker);
             cables.forEach(renderCablePolyline);
             updateUI();
-            if (nodes.length > 0) map.setView([nodes[0].lat, nodes[0].lng], 15);
+            if (nodes.length > 0) {
+                map.setView([nodes[0].lat, nodes[0].lng], 15);
+            } else if (cables.length > 0 && cables[0].points && cables[0].points.length > 0) {
+                map.setView(cables[0].points[0], 15);
+            }
         } catch (e) {}
     }
 
