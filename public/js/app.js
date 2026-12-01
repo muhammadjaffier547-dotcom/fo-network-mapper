@@ -2020,9 +2020,10 @@ async function uploadPhotosAndSave(photosToUpload, targetObj, targetType) {
         return;
     }
 
-    const UPLOAD_API = (typeof window !== 'undefined' && window.location && window.location.origin && !window.location.origin.includes('localhost'))
+    const UPLOAD_API = (typeof window !== 'undefined' && window.location && window.location.origin && window.location.origin.startsWith('http') && !window.location.origin.includes('localhost') && !window.location.origin.includes('127.0.0.1'))
         ? `${window.location.origin}/api/upload`
         : 'https://fo-network-mapper.vercel.app/api/upload';
+    const isSameOriginUpload = (typeof window !== 'undefined' && window.location && window.location.origin) ? UPLOAD_API.startsWith(window.location.origin) : false;
 
     if (typeof showToast === 'function') {
         showToast(`☁️ Mengunggah ${photosToUpload.length} foto ke server... Mohon tunggu.`);
@@ -2040,12 +2041,17 @@ async function uploadPhotosAndSave(photosToUpload, targetObj, targetType) {
             const safeId = (targetObj.id || 'foto').replace(/[^a-zA-Z0-9_-]/g, '_').substr(0, 20);
             const filename = `foto_${safeId}_${ts}_${rnd}.${ext}`;
 
+            const uploadHeaders = { 'Content-Type': 'application/json' };
+            const authToken = (typeof window.getAuthToken === 'function') ? window.getAuthToken() : sessionStorage.getItem('fo_auth_token');
+            if (authToken && !String(authToken).startsWith('local_tok_')) {
+                uploadHeaders['Authorization'] = `Bearer ${authToken}`;
+                uploadHeaders['x-auth-token'] = authToken;
+            }
+
             const res = await fetch(UPLOAD_API, {
                 method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    'x-fo-app-key': (typeof FO_APP_KEY !== 'undefined' ? FO_APP_KEY : 'fo_sec_9x8k2m7q4p1w5v0z_2026')
-                },
+                credentials: isSameOriginUpload ? 'same-origin' : 'omit',
+                headers: uploadHeaders,
                 body: JSON.stringify({
                     image: imageData,
                     filename: filename,

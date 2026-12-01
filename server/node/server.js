@@ -62,6 +62,20 @@ function getUsers() {
   }
 }
 
+function sha256HexLocal(str) {
+  return crypto.createHash('sha256').update(String(str || '')).digest('hex');
+}
+
+function verifyLocalUserPassword(inputPwd, storedPwd) {
+  const input = String(inputPwd || '');
+  const stored = String(storedPwd || '');
+  if (!input || !stored) return false;
+  if (/^[a-f0-9]{64}$/i.test(stored)) {
+    return sha256HexLocal(input) === stored.toLowerCase() || input.toLowerCase() === stored.toLowerCase();
+  }
+  return input === stored;
+}
+
 function saveUsers(users) {
   fs.writeFileSync(USERS_FILE, JSON.stringify(users, null, 2), 'utf8');
 }
@@ -182,7 +196,7 @@ const server = http.createServer(async (req, res) => {
       }
 
       const users = getUsers();
-      const user = users.find(u => u.username.toLowerCase() === String(username).toLowerCase().trim() && u.password === String(password));
+      const user = users.find(u => u.username.toLowerCase() === String(username).toLowerCase().trim() && verifyLocalUserPassword(password, u.password));
       if (!user) {
         return sendJson(res, 401, { success: false, error: 'Username atau password tidak sesuai.' });
       }
@@ -286,7 +300,7 @@ const server = http.createServer(async (req, res) => {
       const newUser = {
         id: 'usr_' + Date.now() + '_' + Math.random().toString(36).substr(2, 4),
         username: cleanUser,
-        password: cleanPass,
+        password: sha256HexLocal(cleanPass),
         name: cleanName,
         role: cleanRole,
         avatar: cleanRole === 'SUPER_ADMIN' ? 'fa-user-shield' : (cleanRole === 'ADMIN' ? 'fa-user-gear' : 'fa-hard-hat'),
@@ -347,7 +361,7 @@ const server = http.createServer(async (req, res) => {
 
       if (name) user.name = String(name).trim();
       if (password && String(password).trim().length >= 4) {
-        user.password = String(password).trim();
+        user.password = sha256HexLocal(String(password).trim());
       }
 
       saveUsers(users);

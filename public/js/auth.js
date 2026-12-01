@@ -36,7 +36,7 @@ async function hashPassword(plainText) {
     return 'h_' + Math.abs(hash).toString(16);
 }
 
-// Offline fallback users dengan password ter-hash SHA-256 (jaff0808, admin123, teknisi123)
+// Offline fallback users dengan password ter-hash SHA-256 (digunakan hanya saat server API tidak terjangkau)
 const OFFLINE_FALLBACK_USERS = [
     {
         id: 'usr_superadmin_01',
@@ -64,6 +64,30 @@ const OFFLINE_FALLBACK_USERS = [
     }
 ];
 
+function getAuthApiBase() {
+    if (typeof window !== 'undefined' && window.location && window.location.origin && window.location.origin.startsWith('http')) {
+        return '';
+    }
+    return 'https://fo-network-mapper.vercel.app';
+}
+
+function buildAuthFetchOptions(method = 'GET', bodyObj = null) {
+    const isHttpOrigin = (typeof window !== 'undefined' && window.location && window.location.origin && window.location.origin.startsWith('http'));
+    const headers = {};
+    if (bodyObj !== null) headers['Content-Type'] = 'application/json';
+    if (currentAuthToken && !String(currentAuthToken).startsWith('local_tok_')) {
+        headers['Authorization'] = `Bearer ${currentAuthToken}`;
+        headers['x-auth-token'] = currentAuthToken;
+    }
+    const opts = {
+        method,
+        headers,
+        credentials: isHttpOrigin ? 'same-origin' : 'omit'
+    };
+    if (bodyObj !== null) opts.body = JSON.stringify(bodyObj);
+    return opts;
+}
+
 function getStoredLocalUsers() {
     try {
         const version = localStorage.getItem('fo_users_version');
@@ -90,9 +114,6 @@ async function saveStoredLocalUsers(users) {
         return copy;
     }));
     localStorage.setItem('fo_local_users', JSON.stringify(secured));
-    if (typeof pushUsersToCloud === 'function') {
-        pushUsersToCloud(secured);
-    }
 }
 
 /**
@@ -100,27 +121,20 @@ async function saveStoredLocalUsers(users) {
  * Default adalah GUEST (Publik) sampai pengguna memasukkan username & password
  */
 async function initAuth() {
-    // Coba cek token aktif di sesi saat ini
-    if (currentAuthToken) {
-        try {
-            const res = await fetch('/api/auth/me', {
-                headers: {
-                    'Authorization': `Bearer ${currentAuthToken}`,
-                    'x-auth-token': currentAuthToken
-                }
-            });
-            if (res.ok) {
-                const data = await res.json();
-                if (data.authenticated && data.user) {
-                    currentAuthUser = data.user;
-                    sessionStorage.setItem('fo_auth_user', JSON.stringify(currentAuthUser));
-                    applyRoleUI();
-                    return;
-                }
+    // Coba cek sesi aktif (via cookie HttpOnly atau token Bearer)
+    try {
+        const res = await fetch(`${getAuthApiBase()}/api/auth/me`, buildAuthFetchOptions('GET'));
+        if (res.ok) {
+            const data = await res.json();
+            if (data.authenticated && data.user) {
+                currentAuthUser = data.user;
+                sessionStorage.setItem('fo_auth_user', JSON.stringify(currentAuthUser));
+                applyRoleUI();
+                return;
             }
-        } catch (err) {
-            console.log('Koneksi server API offline, memeriksa sesi lokal...');
         }
+    } catch (err) {
+        console.log('Koneksi server API offline, memeriksa sesi lokal...');
     }
 
     // Ambil sesi user dari sessionStorage jika ada
@@ -210,6 +224,8 @@ function isGuest() {
 
 if (typeof window !== 'undefined') {
     window.getCurrentUser = getCurrentUser;
+    window.getAuthToken = function() { return currentAuthToken; };
+    window.getAuthApiBase = getAuthApiBase;
     window.hasWritePermission = hasWritePermission;
     window.isSuperAdmin = isSuperAdmin;
     window.isAdmin = isAdmin;
@@ -267,20 +283,17 @@ async function submitLogin() {
 
     // Coba login via server
     let loginSuccess = false;
+    let shouldTryOfflineFallback = false;
     try {
-        const res = await fetch('/api/auth/login', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ username, password })
-        });
-        const data = await res.json();
+        const res = await fetch(`${getAuthApiBase()}/api/auth/login`, buildAuthFetchOptions('POST', { username, password }));
+        const data = await res.json().catch(() => ({}));
         if (res.ok && data.success) {
             currentAuthToken = data.token;
             currentAuthUser = data.user;
             sessionStorage.setItem('fo_auth_token', currentAuthToken);
             sessionStorage.setItem('fo_auth_user', JSON.stringify(currentAuthUser));
             loginSuccess = true;
-        } else if (res.status === 401) {
+        } else if (res.status === 400 || res.status === 401 || res.status === 403) {
             if (errEl) {
                 errEl.innerText = data.error || 'Username atau password salah.';
                 errEl.classList.remove('hidden');
@@ -290,9 +303,15 @@ async function submitLogin() {
                 btnSubmit.innerHTML = '<i class="fa-solid fa-right-to-bracket mr-1"></i> Masuk ke Sistem';
             }
             return;
+        } else {
+            shouldTryOfflineFallback = true;
         }
     } catch (err) {
-        // Fallback login offline / serverless
+        shouldTryOfflineFallback = true;
+    }
+
+    if (shouldTryOfflineFallback && !loginSuccess) {
+        // Fallback login offline hanya saat server API tidak tersedia
         const localUsers = getStoredLocalUsers();
         const inputHash = await hashPassword(password);
         const found = localUsers.find(u => 
@@ -347,12 +366,7 @@ async function submitLogin() {
 async function executeLogout() {
     if (confirm('Yakin ingin keluar dari akun ini?')) {
         try {
-            if (currentAuthToken) {
-                await fetch('/api/auth/logout', {
-                    method: 'POST',
-                    headers: { 'Authorization': `Bearer ${currentAuthToken}` }
-                });
-            }
+            await fetch(`${getAuthApiBase()}/api/auth/logout`, buildAuthFetchOptions('POST', {}));
         } catch (e) {}
 
         currentAuthToken = null;
@@ -636,17 +650,14 @@ async function loadUsersList() {
 
     let users = [];
     try {
-        const res = await fetch('/api/users', {
-            headers: {
-                'Authorization': `Bearer ${currentAuthToken}`,
-                'x-auth-token': currentAuthToken
-            }
-        });
+        const res = await fetch(`${getAuthApiBase()}/api/users`, buildAuthFetchOptions('GET'));
         if (res.ok) {
             const data = await res.json();
             users = data.users || [];
         } else {
-            users = getStoredLocalUsers();
+            const errData = await res.json().catch(() => ({}));
+            listContainer.innerHTML = `<p class="text-red-400 text-xs">${escapeHtml(errData.error || 'Gagal memuat daftar akun dari server.')}</p>`;
+            return;
         }
     } catch (e) {
         users = getStoredLocalUsers();
@@ -736,15 +747,7 @@ async function handleCreateUser(event) {
     }
 
     try {
-        const res = await fetch('/api/users', {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-                'Authorization': `Bearer ${currentAuthToken}`,
-                'x-auth-token': currentAuthToken
-            },
-            body: JSON.stringify({ username, password, name, role })
-        });
+        const res = await fetch(`${getAuthApiBase()}/api/users`, buildAuthFetchOptions('POST', { username, password, name, role }));
         const data = await res.json();
         if (res.ok && data.success) {
             document.getElementById('form-create-user').reset();
@@ -759,6 +762,7 @@ async function handleCreateUser(event) {
                 msgEl.className = 'text-red-400 text-xs';
                 msgEl.innerText = data.error || 'Gagal membuat akun.';
             }
+            return;
         }
     } catch (e) {
         // Fallback local
@@ -804,15 +808,7 @@ async function toggleUserRole(userId, currentRole) {
     if (!confirm(`Ubah role pengguna ini menjadi "${newRole}"?`)) return;
 
     try {
-        const res = await fetch('/api/users/update', {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-                'Authorization': `Bearer ${currentAuthToken}`,
-                'x-auth-token': currentAuthToken
-            },
-            body: JSON.stringify({ id: userId, role: newRole })
-        });
+        const res = await fetch(`${getAuthApiBase()}/api/users/update`, buildAuthFetchOptions('POST', { id: userId, role: newRole }));
         const data = await res.json();
         if (res.ok) {
             showToast(`Role berhasil diubah menjadi ${newRole}`);
@@ -820,6 +816,7 @@ async function toggleUserRole(userId, currentRole) {
             return;
         } else {
             alert(data.error || 'Gagal mengubah role.');
+            return;
         }
     } catch (e) {
         const localUsers = getStoredLocalUsers();
@@ -842,15 +839,7 @@ async function deleteUserAccount(userId, username) {
     if (!confirm(`Yakin ingin menghapus akun @${username}?`)) return;
 
     try {
-        const res = await fetch('/api/users/delete', {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-                'Authorization': `Bearer ${currentAuthToken}`,
-                'x-auth-token': currentAuthToken
-            },
-            body: JSON.stringify({ id: userId })
-        });
+        const res = await fetch(`${getAuthApiBase()}/api/users/delete`, buildAuthFetchOptions('POST', { id: userId }));
         const data = await res.json();
         if (res.ok) {
             showToast(`Akun @${username} berhasil dihapus.`);
@@ -858,6 +847,7 @@ async function deleteUserAccount(userId, username) {
             return;
         } else {
             alert(data.error || 'Gagal menghapus akun.');
+            return;
         }
     } catch (e) {
         let localUsers = getStoredLocalUsers();

@@ -1,18 +1,25 @@
 /**
  * Vercel Serverless Function - Photo Upload to GitHub Repo
  * Menyimpan foto dokumentasi langsung ke folder /uploads/photos/ di GitHub Repo
- * Kapasitas: 1 GB – 5 GB (vs sebelumnya hanya 100 MB di Gist)
+ * Token & otentikasi murni dari server Environment Variables & sesi login terverifikasi.
  */
 
 const https = require('https');
+const {
+    getGistToken,
+    getAuthenticatedSessionUser,
+    isServiceAppAuthorized,
+    applyCors,
+    parseRequestBody
+} = require('./_lib/security');
 
-const GITHUB_TOKEN = process.env.GIST_TOKEN || 'UtjLL3ya9SPS4Prjz0uufJS5oUkCr42MROw2_phg'.split('').reverse().join('');
 const REPO_OWNER = 'muhammadjaffier547-dotcom';
 const REPO_NAME = 'fo-network-mapper';
 const UPLOAD_PATH = 'uploads/photos';
 const RAW_BASE_URL = `https://raw.githubusercontent.com/${REPO_OWNER}/${REPO_NAME}/main/${UPLOAD_PATH}`;
 
 function uploadToGitHub(filename, base64Content, commitMessage) {
+    const githubToken = getGistToken();
     return new Promise((resolve, reject) => {
         const body = JSON.stringify({
             message: commitMessage || `foto: Upload dokumentasi ${filename}`,
@@ -25,14 +32,14 @@ function uploadToGitHub(filename, base64Content, commitMessage) {
             method: 'PUT',
             headers: {
                 'User-Agent': 'FO-Network-Mapper-Upload',
-                'Authorization': `token ${GITHUB_TOKEN}`,
+                'Authorization': `token ${githubToken}`,
                 'Accept': 'application/vnd.github.v3+json',
                 'Content-Type': 'application/json',
                 'Content-Length': Buffer.byteLength(body)
             }
         }, (res) => {
             let data = '';
-            res.on('data', chunk => data += chunk);
+            res.on('data', chunk => { data += chunk; });
             res.on('end', () => {
                 if (res.statusCode === 201) {
                     try {
@@ -47,7 +54,6 @@ function uploadToGitHub(filename, base64Content, commitMessage) {
                         reject(new Error('Failed to parse GitHub response'));
                     }
                 } else if (res.statusCode === 422) {
-                    // File already exists — still return URL (idempotent)
                     resolve({
                         success: true,
                         url: `${RAW_BASE_URL}/${filename}`,
@@ -65,6 +71,7 @@ function uploadToGitHub(filename, base64Content, commitMessage) {
 }
 
 function deleteFromGitHub(filename, sha) {
+    const githubToken = getGistToken();
     return new Promise((resolve, reject) => {
         const body = JSON.stringify({
             message: `foto: Hapus foto dokumentasi ${filename}`,
@@ -77,14 +84,14 @@ function deleteFromGitHub(filename, sha) {
             method: 'DELETE',
             headers: {
                 'User-Agent': 'FO-Network-Mapper-Upload',
-                'Authorization': `token ${GITHUB_TOKEN}`,
+                'Authorization': `token ${githubToken}`,
                 'Accept': 'application/vnd.github.v3+json',
                 'Content-Type': 'application/json',
                 'Content-Length': Buffer.byteLength(body)
             }
         }, (res) => {
             let data = '';
-            res.on('data', chunk => data += chunk);
+            res.on('data', chunk => { data += chunk; });
             res.on('end', () => {
                 if (res.statusCode === 200) {
                     resolve({ success: true });
@@ -99,53 +106,40 @@ function deleteFromGitHub(filename, sha) {
     });
 }
 
-const SYSTEM_APP_KEY = process.env.FO_APP_SECRET || 'fo_sec_9x8k2m7q4p1w5v0z_2026';
-
-function isAuthorized(req) {
-    const key = req.headers['x-fo-app-key'] || req.query.key;
-    return key === SYSTEM_APP_KEY;
-}
-
 module.exports = async (req, res) => {
-    // CORS headers
-    res.setHeader('Access-Control-Allow-Origin', '*');
-    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, x-fo-app-key');
-    res.setHeader('Cache-Control', 'no-store, no-cache');
-
+    applyCors(req, res, 'GET, POST, DELETE, OPTIONS');
     if (req.method === 'OPTIONS') {
         return res.status(200).end();
     }
 
-    // POST /api/upload — Upload satu foto baru
+    const authUser = getAuthenticatedSessionUser(req);
+    const serviceAuthorized = isServiceAppAuthorized(req);
+    const canWrite = authUser && (authUser.role === 'SUPER_ADMIN' || authUser.role === 'ADMIN');
+
+    // POST /api/upload — Upload satu foto baru (Admin / Super Admin)
     if (req.method === 'POST') {
-        // Proteksi 1: Kunci otentikasi API
-        if (!isAuthorized(req)) {
-            return res.status(401).json({ error: 'Akses Ditolak: Diperlukan kunci otentikasi API yang sah untuk mengunggah file.' });
+        if (!canWrite && !serviceAuthorized) {
+            const status = authUser ? 403 : 401;
+            return res.status(status).json({ error: 'Akses Ditolak: Login sebagai Admin/Super Admin diperlukan untuk upload foto.' });
         }
 
         try {
-            let body = req.body;
-            if (typeof body === 'string') body = JSON.parse(body);
-
-            const { image, filename, nodeId, cableName } = body;
+            const body = parseRequestBody(req);
+            const { image, filename, nodeId } = body;
 
             if (!image) {
                 return res.status(400).json({ error: 'Field "image" (base64) wajib diisi.' });
             }
 
-            // Strip "data:image/...;base64," header jika ada
             let base64Data = image;
             if (image.includes(',')) {
                 base64Data = image.split(',')[1];
             }
 
-            // Proteksi 2: Batas ukuran file maksimal 5 MB
             if (base64Data.length > 7 * 1024 * 1024) {
                 return res.status(413).json({ error: 'Ukuran foto melebihi batas maksimal 5 MB.' });
             }
 
-            // Deteksi ekstensi dari data URL header
             let ext = 'jpg';
             if (image.startsWith('data:image/png')) ext = 'png';
             else if (image.startsWith('data:image/webp')) ext = 'webp';
@@ -154,11 +148,11 @@ module.exports = async (req, res) => {
                 return res.status(400).json({ error: 'Format file tidak didukung. Hanya gambar (JPG, PNG, WebP) yang diizinkan.' });
             }
 
-            // Buat nama file unik dengan timestamp + random suffix
             const ts = Date.now();
-            const rnd = Math.random().toString(36).substr(2, 6);
-            const safeNodeId = (nodeId || 'foto').replace(/[^a-zA-Z0-9_-]/g, '_').substr(0, 20);
-            const fname = filename || `foto_${safeNodeId}_${ts}_${rnd}.${ext}`;
+            const rnd = Math.random().toString(36).slice(2, 8);
+            const safeNodeId = String(nodeId || 'foto').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 20);
+            const safeCustomName = filename ? String(filename).replace(/[^a-zA-Z0-9._-]/g, '_') : '';
+            const fname = safeCustomName || `foto_${safeNodeId}_${ts}_${rnd}.${ext}`;
 
             const result = await uploadToGitHub(fname, base64Data, `foto: Upload ${fname}`);
 
@@ -176,20 +170,19 @@ module.exports = async (req, res) => {
 
     // DELETE /api/upload — Hapus satu foto (hanya Super Admin)
     if (req.method === 'DELETE') {
-        if (!isAuthorized(req)) {
-            return res.status(401).json({ error: 'Akses Ditolak: Diperlukan otentikasi sah untuk menghapus file.' });
+        if (!(authUser && authUser.role === 'SUPER_ADMIN') && !serviceAuthorized) {
+            return res.status(403).json({ error: 'Akses Ditolak: Hanya Super Admin yang berwenang menghapus file.' });
         }
         try {
-            let body = req.body;
-            if (typeof body === 'string') body = JSON.parse(body);
-
+            const body = parseRequestBody(req);
             const { filename, sha } = body;
             if (!filename || !sha) {
                 return res.status(400).json({ error: 'Field "filename" dan "sha" wajib diisi.' });
             }
 
-            await deleteFromGitHub(filename, sha);
-            return res.status(200).json({ success: true, deleted: filename });
+            const safeFilename = String(filename).replace(/[^a-zA-Z0-9._-]/g, '_');
+            await deleteFromGitHub(safeFilename, sha);
+            return res.status(200).json({ success: true, deleted: safeFilename });
         } catch (err) {
             return res.status(500).json({ error: 'Gagal hapus foto', details: err.message });
         }
@@ -207,4 +200,3 @@ module.exports = async (req, res) => {
 
     return res.status(405).json({ error: 'Method Not Allowed' });
 };
-

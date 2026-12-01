@@ -1,5 +1,14 @@
 {
   "version": 2,
-  "outputDirectory": "public"
+  "outputDirectory": "public",
+  "rewrites": [
+    {
+      "source": "/api/auth/:action",
+      "destination": "/api/auth?action=:action"
+    },
+    {
+      "source": "/api/users/:action",
+      "destination": "/api/users?action=:action"
+    }
+  ]
 }
-
