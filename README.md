@@ -77,6 +77,10 @@ Akses di browser: `http://localhost:3000/`
    - Klik satu titik untuk menghapus sudut tanpa menghapus seluruh jalur.
    - Klik ikon `(+)` di tengah segmen untuk menambah titik lekukan baru.
 
-8. **💾 Penyimpanan & Ekspor:**
-   - Otomatis tersimpan di browser tanpa perlu database eksternal rumit.
-   - Ekspor ke **KML (Google Earth)**, **CSV (Excel)**, dan backup **JSON**.
+8. **💾 Penyimpanan, Import & Ekspor:**
+   - Sinkronisasi Cloud otomatis dengan autentikasi sesi server (`/api/auth`, `/api/users`) dan proteksi anti-konflik multi-admin (`409 Conflict`).
+   - Import & Ekspor file **KMZ / KML (Google Earth & My Maps)**, **CSV (Excel)**, serta backup **JSON**.
+
+9. **🗺️ Floating Layer Controller & Auto-Deploy:**
+   - Panel mengambang **Layer Controller** (`Active Layers`, `Filters`, `Legend`, pencarian layer, label peta & base map).
+   - Terhubung ke Vercel Git Integration: setiap `git push` ke branch `main` otomatis ter-deploy ke produksi.
