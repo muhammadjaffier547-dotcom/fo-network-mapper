@@ -53,6 +53,16 @@ module.exports = async (req, res) => {
             if (networkData && typeof networkData === 'object' && networkData.rev === undefined) {
                 networkData.rev = 0;
             }
+            if (req.query && req.query.meta === '1') {
+                return res.status(200).json({
+                    rev: Number((networkData && networkData.rev) || 0),
+                    updatedAt: (networkData && networkData.updatedAt) || '',
+                    updatedBy: (networkData && networkData.updatedBy) || '',
+                    nodesCount: Array.isArray(networkData && networkData.nodes) ? networkData.nodes.length : 0,
+                    cablesCount: Array.isArray(networkData && networkData.cables) ? networkData.cables.length : 0,
+                    logsCount: Array.isArray(networkData && networkData.activityLogs) ? networkData.activityLogs.length : 0
+                });
+            }
             return res.status(200).json(networkData);
         } catch (err) {
             console.error('[api/sync GET] Error:', err);

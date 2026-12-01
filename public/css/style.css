@@ -22,14 +22,14 @@ html, body {
     justify-content: center;
     border-radius: 50%;
     border: 2px solid #ffffff;
-    box-shadow: 0 3px 8px rgba(0, 0, 0, 0.45);
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45);
     color: #ffffff;
     font-size: 12px;
-    transition: transform 0.15s ease, box-shadow 0.15s ease;
+    contain: layout style;
 }
 
 .custom-marker:hover {
-    transform: scale(1.15);
+    transform: scale(1.12);
     box-shadow: 0 4px 12px rgba(0, 0, 0, 0.6);
 }
 
@@ -238,13 +238,12 @@ html, body {
     z-index: 1500;
 }
 
-/* Animasi Aliran Cahaya Kabel Fiber Optik (Laser Stream Effect) */
+/* Animasi Aliran Cahaya Kabel Fiber Optik (Ringan tanpa filter blur berat) */
 .cable-flow-stream {
     stroke-linecap: round;
     stroke-linejoin: round;
     pointer-events: none !important;
-    animation: foLaserFlow 1.4s linear infinite;
-    filter: drop-shadow(0 0 3px rgba(103, 232, 249, 0.9));
+    animation: foLaserFlow 1.6s linear infinite;
 }
 
 @keyframes foLaserFlow {
@@ -256,9 +255,20 @@ html, body {
     }
 }
 
-/* Ketika aliran cahaya dimatikan via toggle */
+/* Hentikan sementara animasi & blur saat peta digeser/zoom atau tab disembunyikan agar 60fps tanpa lag */
 body.cable-flow-disabled .cable-flow-stream {
     display: none !important;
+}
+
+body.map-interacting .cable-flow-stream,
+body.tab-hidden .cable-flow-stream {
+    animation-play-state: paused !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .cable-flow-stream {
+        animation: none !important;
+    }
 }
 
 /* Bentuk Ikon & Marker Unik Perangkat FO */

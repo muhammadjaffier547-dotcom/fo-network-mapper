@@ -39,7 +39,27 @@ const map = L.map('map', {
     maxZoom: 20,                     // Detail hingga level atap gedung/tiang
     maxBounds: INDONESIA_BOUNDS,     // Mengunci peta agar tidak bisa digeser ke luar negeri
     maxBoundsViscosity: 1.0,         // Rigid/kaku (1.0) memantul kembali jika digeser keluar
+    zoomAnimation: true,
+    fadeAnimation: true,
     layers: [googleHybrid]
+});
+
+// Renderer Canvas terdedikasi untuk ratusan garis jalur FO agar render cepat & ringan
+const staticCableRenderer = L.canvas({ padding: 0.4 });
+
+let mapMoveResumeTimer = null;
+map.on('movestart zoomstart', () => {
+    if (mapMoveResumeTimer) clearTimeout(mapMoveResumeTimer);
+    document.body.classList.add('map-interacting');
+});
+map.on('moveend zoomend', () => {
+    if (mapMoveResumeTimer) clearTimeout(mapMoveResumeTimer);
+    mapMoveResumeTimer = setTimeout(() => {
+        document.body.classList.remove('map-interacting');
+        if (typeof window.reconcileViewportStreams === 'function') {
+            window.reconcileViewportStreams();
+        }
+    }, 90);
 });
 
 if (typeof window !== 'undefined') {
@@ -206,6 +226,9 @@ function switchDataSubTab(subTab) {
             }
         }
     });
+    if (typeof renderPendingDataPanels === 'function') {
+        renderPendingDataPanels();
+    }
 }
 
 function toggleShowEmptyBuildings() {
@@ -260,6 +283,10 @@ function syncWorkspaceDrawerUI() {
             toggleBtn.classList.remove('bg-blue-600', 'text-white', 'border-blue-400');
             toggleBtn.classList.add('bg-slate-800/90', 'text-slate-200', 'border-slate-700/80');
         }
+    }
+
+    if ((isMobile && activeMobilePanel === 'panel') || (!isMobile && isWorkspaceDrawerOpen)) {
+        if (typeof renderPendingDataPanels === 'function') renderPendingDataPanels();
     }
 }
 
@@ -418,14 +445,22 @@ function filterNodeGroup(type) {
     updateUI();
 }
 
+let searchRenderTimer = null;
+function scheduleSearchUpdateUI() {
+    if (searchRenderTimer) clearTimeout(searchRenderTimer);
+    searchRenderTimer = setTimeout(() => {
+        updateUI();
+    }, 140);
+}
+
 function searchNodeGroup(query) {
     nodeGroupSearch = (query || '').toLowerCase().trim();
-    updateUI();
+    scheduleSearchUpdateUI();
 }
 
 function searchCableGroup(query) {
     cableGroupSearch = (query || '').toLowerCase().trim();
-    updateUI();
+    scheduleSearchUpdateUI();
 }
 
 // --- HELPER FUNGSI FOTO, ESCAPE, JARAK & LIGHTBOX ---
@@ -1143,7 +1178,7 @@ function getNodePopupHtml(node) {
     `;
 }
 
-function renderNodeMarker(node) {
+function renderNodeMarker(node, opts = {}) {
     if (!node || isNaN(parseFloat(node.lat)) || isNaN(parseFloat(node.lng))) return;
     node.lat = parseFloat(node.lat);
     node.lng = parseFloat(node.lng);
@@ -1165,7 +1200,10 @@ function renderNodeMarker(node) {
     });
 
     const canWrite = typeof hasWritePermission === 'function' ? hasWritePermission() : false;
-    const marker = L.marker([node.lat, node.lng], { icon, draggable: canWrite }).addTo(map);
+    const marker = L.marker([node.lat, node.lng], { icon, draggable: canWrite });
+    if (!opts.skipReconcile) {
+        marker.addTo(map);
+    }
 
     // Dynamic Leaflet Popup: Callback dievaluasi setiap kali marker diklik agar role selalu akurat
     marker.bindPopup(function() {
@@ -1244,7 +1282,7 @@ function renderNodeMarker(node) {
     });
 
     nodeMarkers[node.id] = marker;
-    if (typeof window.reconcileNodeMarkerVisibility === 'function') {
+    if (!opts.skipReconcile && typeof window.reconcileNodeMarkerVisibility === 'function') {
         window.reconcileNodeMarkerVisibility(node);
     }
 }
@@ -1480,7 +1518,7 @@ function calculatePolylineDistance(pts) {
     return dist;
 }
 
-function renderCablePolyline(cable) {
+function renderCablePolyline(cable, opts = {}) {
     if (!cable || !Array.isArray(cable.points) || cable.points.length < 2) return;
     const validPts = cable.points.filter(p => Array.isArray(p) && !isNaN(p[0]) && !isNaN(p[1]));
     if (validPts.length < 2) return;
@@ -1504,8 +1542,9 @@ function renderCablePolyline(cable) {
     const poly = L.polyline(validPts, {
         color: cableColor,
         weight: 6,
-        opacity: 0.95
-    }).addTo(map);
+        opacity: 0.95,
+        renderer: staticCableRenderer
+    });
 
     // Animasi Aliran Cahaya (Laser Stream Overlay)
     const streamPoly = L.polyline(validPts, {
@@ -1515,7 +1554,11 @@ function renderCablePolyline(cable) {
         dashArray: '14, 26',
         className: 'cable-flow-stream',
         interactive: false
-    }).addTo(map);
+    });
+    if (!opts.skipReconcile) {
+        poly.addTo(map);
+        streamPoly.addTo(map);
+    }
     cableStreamPolylines[cable.id] = streamPoly;
 
     // Efek hover agar interaksi jelas
@@ -1555,7 +1598,7 @@ function renderCablePolyline(cable) {
     });
 
     cablePolylines[cable.id] = poly;
-    if (typeof window.reconcileCableVisibility === 'function') {
+    if (!opts.skipReconcile && typeof window.reconcileCableVisibility === 'function') {
         window.reconcileCableVisibility(cable);
     }
 }
@@ -2136,6 +2179,13 @@ function formatCableLength(meters) {
     return m >= 1000 ? `${(m / 1000).toFixed(2)} km (${m} m)` : `${m} m`;
 }
 
+let dirtyDataPanels = { nodes: true, buildings: true, cables: true, quick: true, datalist: true };
+
+function isSidebarPanelOpen() {
+    const sb = document.getElementById('sidebar-panel');
+    return !!(sb && !sb.classList.contains('hidden'));
+}
+
 function updateUI() {
     const canWrite = typeof hasWritePermission === 'function' ? hasWritePermission() : false;
     const totalItems = nodes.length + cables.length;
@@ -2169,26 +2219,86 @@ function updateUI() {
         else kmzListBanner.classList.add('hidden');
     }
 
+    const nodeBadge = document.getElementById('node-count-badge');
+    if (nodeBadge) nodeBadge.innerText = `(${nodes.length})`;
+    const cableBadge = document.getElementById('cable-count-badge');
+    if (cableBadge) cableBadge.innerText = `(${cables.length})`;
+    const quickCountEl = document.getElementById('quick-cable-count');
+    if (quickCountEl) quickCountEl.innerText = `${cables.length} jalur`;
+
+    const buildingBadge = document.getElementById('building-count-badge');
+    if (buildingBadge) {
+        const bSet = new Set();
+        nodes.forEach(n => { if (n.type === 'Gedung' || n.type === 'POP') bSet.add(n.name); });
+        cables.forEach(c => { if (c.fromBuilding) bSet.add(c.fromBuilding); if (c.toBuilding) bSet.add(c.toBuilding); });
+        buildingBadge.innerText = `(${bSet.size})`;
+    }
+
+    dirtyDataPanels = { nodes: true, buildings: true, cables: true, quick: true, datalist: true };
+    renderPendingDataPanels();
+}
+
+function renderPendingDataPanels() {
+    if (!isSidebarPanelOpen()) return;
+    const canWrite = typeof hasWritePermission === 'function' ? hasWritePermission() : false;
+    const isInputTabVisible = !document.getElementById('tab-input')?.classList.contains('hidden');
+    const isListTabVisible = !document.getElementById('tab-list')?.classList.contains('hidden');
+
+    if (isInputTabVisible) {
+        if (dirtyDataPanels.datalist) {
+            renderBuildingSuggestionsDatalist();
+            dirtyDataPanels.datalist = false;
+        }
+        if (dirtyDataPanels.quick) {
+            renderQuickCableListPanel(canWrite);
+            dirtyDataPanels.quick = false;
+        }
+    }
+
+    if (isListTabVisible) {
+        if (currentDataSubTab === 'nodes' && dirtyDataPanels.nodes) {
+            renderNodeListPanel(canWrite);
+            dirtyDataPanels.nodes = false;
+        } else if (currentDataSubTab === 'buildings' && dirtyDataPanels.buildings) {
+            renderBuildingGroupedPanel(canWrite);
+            dirtyDataPanels.buildings = false;
+        } else if (currentDataSubTab === 'cables' && dirtyDataPanels.cables) {
+            renderCableListPanel(canWrite);
+            dirtyDataPanels.cables = false;
+        }
+    }
+}
+
+function renderBuildingSuggestionsDatalist() {
+    const datalist = document.getElementById('building-suggestions');
+    if (!datalist) return;
+    const allBuildingNames = new Set();
+    nodes.forEach(n => { if (n.type === 'Gedung' || n.type === 'POP') allBuildingNames.add(n.name); });
+    cables.forEach(c => {
+        if (c.fromBuilding) allBuildingNames.add(c.fromBuilding);
+        if (c.toBuilding) allBuildingNames.add(c.toBuilding);
+    });
+    datalist.innerHTML = Array.from(allBuildingNames).map(b => `<option value="${escapeHtml(b)}">`).join('');
+}
+
+function renderNodeListPanel(canWrite) {
     // 1. Sub-Tab Titik Lokasi / Perangkat
     const nodeContainer = document.getElementById('node-list');
-    const nodeBadge = document.getElementById('node-count-badge');
     const filterPillsEl = document.getElementById('node-filter-pills');
 
-    if (nodeBadge) nodeBadge.innerText = `(${nodes.length})`;
-
     if (filterPillsEl) {
-        const distinctTypes = Array.from(new Set(nodes.map(n => n.type)));
+        const typeCounts = {};
+        nodes.forEach(n => { typeCounts[n.type] = (typeCounts[n.type] || 0) + 1; });
         let pillsHtml = `
             <button onclick="filterNodeGroup('ALL')" class="px-2.5 py-1 rounded-full text-[11px] font-semibold transition ${nodeGroupFilter === 'ALL' ? 'bg-blue-600 text-white shadow' : 'bg-slate-900 hover:bg-slate-700 text-slate-300 border border-slate-700'}">
                 Semua (${nodes.length})
             </button>
         `;
-        distinctTypes.forEach(t => {
-            const count = nodes.filter(n => n.type === t).length;
+        Object.keys(typeCounts).forEach(t => {
             const isSelected = nodeGroupFilter === t;
             pillsHtml += `
                 <button onclick="filterNodeGroup('${escapeHtml(t)}')" class="px-2.5 py-1 rounded-full text-[11px] font-semibold transition ${isSelected ? 'bg-blue-600 text-white shadow' : 'bg-slate-900 hover:bg-slate-700 text-slate-300 border border-slate-700'}">
-                    ${escapeHtml(t)} (${count})
+                    ${escapeHtml(t)} (${typeCounts[t]})
                 </button>
             `;
         });
@@ -2216,13 +2326,18 @@ function updateUI() {
             if (filteredNodes.length === 0) {
                 nodeContainer.innerHTML = `<p class="text-slate-500 text-xs italic p-2">Tidak ada titik yang sesuai pencarian / filter.</p>`;
             } else {
+                const nodesByType = {};
+                filteredNodes.forEach(n => {
+                    if (!nodesByType[n.type]) nodesByType[n.type] = [];
+                    nodesByType[n.type].push(n);
+                });
                 const typeOrder = ['Gedung', 'OLT', 'Closure', 'Handhole', 'ODC', 'ODP', 'Tiang', 'POP'];
-                const allTypes = Array.from(new Set([...typeOrder, ...filteredNodes.map(n => n.type)]));
+                const allTypes = Array.from(new Set([...typeOrder, ...Object.keys(nodesByType)]));
                 const groupCards = [];
 
                 allTypes.forEach(t => {
-                    const groupItems = filteredNodes.filter(n => n.type === t);
-                    if (groupItems.length === 0) return;
+                    const groupItems = nodesByType[t];
+                    if (!groupItems || groupItems.length === 0) return;
 
                     const style = nodeStyleMap[t] || { bg: '#64748b', icon: 'fa-location-dot', label: t };
                     const isCollapsed = !!collapsedNodeGroups[t];
@@ -2300,128 +2415,137 @@ function updateUI() {
             }
         }
     }
+}
 
-    // 2. Sub-Tab Rekap Jalur per Gedung & Titik Power
+function renderBuildingGroupedPanel(canWrite) {
+    // 2. Sub-Tab Rekap Jalur per Gedung & Titik Power (O(N+M) Map Lookup)
     const buildingContainer = document.getElementById('building-grouped-list');
-    const buildingBadge = document.getElementById('building-count-badge');
-    const datalist = document.getElementById('building-suggestions');
+    if (!buildingContainer) return;
 
     const allBuildingNames = new Set();
-    nodes.filter(n => n.type === 'Gedung' || n.type === 'POP').forEach(n => allBuildingNames.add(n.name));
-    cables.forEach(c => {
-        if (c.fromBuilding) allBuildingNames.add(c.fromBuilding);
-        if (c.toBuilding) allBuildingNames.add(c.toBuilding);
+    const nodeByName = new Map();
+    nodes.forEach(n => {
+        if (n.type === 'Gedung' || n.type === 'POP') {
+            allBuildingNames.add(n.name);
+        }
+        if (!nodeByName.has(n.name)) nodeByName.set(n.name, n);
     });
 
-    if (datalist) {
-        datalist.innerHTML = Array.from(allBuildingNames).map(b => `<option value="${escapeHtml(b)}">`).join('');
-    }
+    const cablesByBuilding = new Map();
+    cables.forEach(c => {
+        if (c.fromBuilding) {
+            allBuildingNames.add(c.fromBuilding);
+            if (!cablesByBuilding.has(c.fromBuilding)) cablesByBuilding.set(c.fromBuilding, []);
+            cablesByBuilding.get(c.fromBuilding).push(c);
+        }
+        if (c.toBuilding) {
+            allBuildingNames.add(c.toBuilding);
+            if (c.toBuilding !== c.fromBuilding) {
+                if (!cablesByBuilding.has(c.toBuilding)) cablesByBuilding.set(c.toBuilding, []);
+                cablesByBuilding.get(c.toBuilding).push(c);
+            }
+        }
+    });
 
-    const buildingsWithCables = Array.from(allBuildingNames).filter(bName =>
-        cables.some(c => c.fromBuilding === bName || c.toBuilding === bName)
-    );
+    const buildingsWithCables = Array.from(cablesByBuilding.keys());
+    const displayBuildings = showEmptyBuildings
+        ? Array.from(allBuildingNames)
+        : (buildingsWithCables.length > 0 ? buildingsWithCables : Array.from(allBuildingNames));
 
-    if (buildingBadge) {
-        buildingBadge.innerText = `(${allBuildingNames.size})`;
-    }
+    if (displayBuildings.length === 0) {
+        buildingContainer.innerHTML = `<div class="bg-slate-900/70 p-4 rounded-xl border border-dashed border-slate-700 text-center text-slate-400 text-xs space-y-1">
+            <i class="fa-solid fa-building text-amber-400 text-lg"></i>
+            <div>Belum ada gedung yang terhubung ke jalur kabel.</div>
+            <div class="text-[11px] text-slate-500">Import file KMZ atau hubungkan ujung kabel ke titik gedung.</div>
+        </div>`;
+    } else {
+        const buildingCards = displayBuildings.map(bName => {
+            const connectedCables = cablesByBuilding.get(bName) || [];
+            const matchingNode = nodeByName.get(bName);
+            const isBCollapsed = !!collapsedBuildingCards[bName];
+            const bChevronRotate = isBCollapsed ? 'rotate(-90deg)' : 'rotate(0deg)';
+            const encodedName = encodeURIComponent(bName);
 
-    if (buildingContainer) {
-        const displayBuildings = showEmptyBuildings
-            ? Array.from(allBuildingNames)
-            : (buildingsWithCables.length > 0 ? buildingsWithCables : Array.from(allBuildingNames));
-
-        if (displayBuildings.length === 0) {
-            buildingContainer.innerHTML = `<div class="bg-slate-900/70 p-4 rounded-xl border border-dashed border-slate-700 text-center text-slate-400 text-xs space-y-1">
-                <i class="fa-solid fa-building text-amber-400 text-lg"></i>
-                <div>Belum ada gedung yang terhubung ke jalur kabel.</div>
-                <div class="text-[11px] text-slate-500">Import file KMZ atau hubungkan ujung kabel ke titik gedung.</div>
-            </div>`;
-        } else {
-            const buildingCards = displayBuildings.map(bName => {
-                const connectedCables = cables.filter(c => c.fromBuilding === bName || c.toBuilding === bName);
-                const matchingNode = nodes.find(n => n.name === bName);
-                const isBCollapsed = !!collapsedBuildingCards[bName];
-                const bChevronRotate = isBCollapsed ? 'rotate(-90deg)' : 'rotate(0deg)';
-                const encodedName = encodeURIComponent(bName);
-
-                return `
-                    <div class="bg-slate-950 rounded-xl border border-slate-800 overflow-hidden shadow-sm">
-                        <div class="p-2.5 bg-slate-900/90 flex items-center justify-between gap-2 cursor-pointer hover:bg-slate-850 transition select-none" onclick="toggleBuildingCard('${encodedName}')">
-                            <div class="flex items-center gap-2 min-w-0">
-                                <span class="w-6 h-6 rounded-lg bg-amber-500/20 text-amber-400 flex items-center justify-center text-xs flex-shrink-0">
-                                    <i class="fa-solid fa-building"></i>
-                                </span>
-                                <span class="font-bold text-xs text-white break-words">${escapeHtml(bName)}</span>
-                            </div>
-                            <div class="flex items-center gap-1.5 flex-shrink-0">
-                                ${matchingNode ? `
-                                    <button type="button" onclick="event.stopPropagation(); focusNodeOnMap('${matchingNode.id}')" class="px-2 py-0.5 rounded bg-blue-600/80 hover:bg-blue-500 text-white text-[10px] font-bold">
-                                        Peta
-                                    </button>
-                                ` : ''}
-                                <span class="text-[10px] ${connectedCables.length > 0 ? 'text-emerald-300 bg-emerald-500/15 border border-emerald-500/30' : 'text-slate-400 bg-slate-800'} px-2 py-0.5 rounded-full font-semibold">${connectedCables.length} jalur</span>
-                                <i class="fa-solid fa-chevron-down text-slate-400 text-xs transition-transform duration-200" style="transform:${bChevronRotate}"></i>
-                            </div>
+            return `
+                <div class="bg-slate-950 rounded-xl border border-slate-800 overflow-hidden shadow-sm">
+                    <div class="p-2.5 bg-slate-900/90 flex items-center justify-between gap-2 cursor-pointer hover:bg-slate-850 transition select-none" onclick="toggleBuildingCard('${encodedName}')">
+                        <div class="flex items-center gap-2 min-w-0">
+                            <span class="w-6 h-6 rounded-lg bg-amber-500/20 text-amber-400 flex items-center justify-center text-xs flex-shrink-0">
+                                <i class="fa-solid fa-building"></i>
+                            </span>
+                            <span class="font-bold text-xs text-white break-words">${escapeHtml(bName)}</span>
                         </div>
-                        <div class="${isBCollapsed ? 'hidden' : 'p-2 space-y-2 bg-slate-950/60 border-t border-slate-800/80'}">
-                            ${connectedCables.length === 0 ? '<div class="text-[11px] text-slate-500 italic p-1.5">Belum ada jalur kabel terhubung ke gedung ini.</div>' : connectedCables.map(c => {
-                                const isOrigin = c.fromBuilding === bName;
-                                const directionBadge = isOrigin
-                                    ? `<span class="text-[10px] px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 font-semibold"><i class="fa-solid fa-arrow-right mr-1"></i>Keluar ke: <b>${escapeHtml(c.toBuilding || 'Ujung Jalur')}</b></span>`
-                                    : `<span class="text-[10px] px-2 py-0.5 rounded bg-blue-500/15 text-blue-300 border border-blue-500/30 font-semibold"><i class="fa-solid fa-arrow-left mr-1"></i>Masuk dari: <b>${escapeHtml(c.fromBuilding || 'Pangkal Jalur')}</b></span>`;
-                                return `
-                                    <div class="bg-slate-900 p-2.5 rounded-xl border border-slate-800 space-y-1.5">
-                                        <div class="flex items-start justify-between gap-2">
-                                            <div class="flex items-center gap-1.5 min-w-0">
-                                                <span class="w-2.5 h-2.5 rounded-full flex-shrink-0" style="background:${c.color || '#2563eb'}"></span>
-                                                <span class="font-bold text-white text-xs break-words">${escapeHtml(c.name)}</span>
-                                            </div>
-                                            <span class="text-[11px] text-emerald-400 font-bold whitespace-nowrap flex-shrink-0">${formatCableLength(c.totalDistance)}</span>
-                                        </div>
-                                        <div class="flex flex-wrap items-center gap-1.5">
-                                            ${directionBadge}
-                                            ${c.powerSource ? `<span class="text-[10px] px-2 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30 font-medium">⚡ ${escapeHtml(c.powerSource)}</span>` : ''}
-                                        </div>
-                                        <div class="flex flex-wrap items-center gap-1.5 pt-1">
-                                            <button onclick="focusCableOnMap('${c.id}')" class="px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-[11px] font-bold flex items-center gap-1">
-                                                <i class="fa-solid fa-eye"></i> Lihat di Peta
-                                            </button>
-                                            ${canWrite ? `
-                                                <button onclick="continueDrawingCable('${c.id}')" class="px-2 py-1 rounded-lg bg-emerald-950/80 hover:bg-emerald-900 text-emerald-300 border border-emerald-700/50 text-[11px] font-semibold flex items-center gap-1">
-                                                    <i class="fa-solid fa-plus-circle"></i> Sambung
-                                                </button>
-                                            ` : ''}
-                                        </div>
-                                    </div>
-                                `;
-                            }).join('')}
+                        <div class="flex items-center gap-1.5 flex-shrink-0">
+                            ${matchingNode ? `
+                                <button type="button" onclick="event.stopPropagation(); focusNodeOnMap('${matchingNode.id}')" class="px-2 py-0.5 rounded bg-blue-600/80 hover:bg-blue-500 text-white text-[10px] font-bold">
+                                    Peta
+                                </button>
+                            ` : ''}
+                            <span class="text-[10px] ${connectedCables.length > 0 ? 'text-emerald-300 bg-emerald-500/15 border border-emerald-500/30' : 'text-slate-400 bg-slate-800'} px-2 py-0.5 rounded-full font-semibold">${connectedCables.length} jalur</span>
+                            <i class="fa-solid fa-chevron-down text-slate-400 text-xs transition-transform duration-200" style="transform:${bChevronRotate}"></i>
                         </div>
                     </div>
-                `;
-            }).join('');
-            buildingContainer.innerHTML = buildingCards;
-        }
+                    <div class="${isBCollapsed ? 'hidden' : 'p-2 space-y-2 bg-slate-950/60 border-t border-slate-800/80'}">
+                        ${connectedCables.length === 0 ? '<div class="text-[11px] text-slate-500 italic p-1.5">Belum ada jalur kabel terhubung ke gedung ini.</div>' : connectedCables.map(c => {
+                            const isOrigin = c.fromBuilding === bName;
+                            const directionBadge = isOrigin
+                                ? `<span class="text-[10px] px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 font-semibold"><i class="fa-solid fa-arrow-right mr-1"></i>Keluar ke: <b>${escapeHtml(c.toBuilding || 'Ujung Jalur')}</b></span>`
+                                : `<span class="text-[10px] px-2 py-0.5 rounded bg-blue-500/15 text-blue-300 border border-blue-500/30 font-semibold"><i class="fa-solid fa-arrow-left mr-1"></i>Masuk dari: <b>${escapeHtml(c.fromBuilding || 'Pangkal Jalur')}</b></span>`;
+                            return `
+                                <div class="bg-slate-900 p-2.5 rounded-xl border border-slate-800 space-y-1.5">
+                                    <div class="flex items-start justify-between gap-2">
+                                        <div class="flex items-center gap-1.5 min-w-0">
+                                            <span class="w-2.5 h-2.5 rounded-full flex-shrink-0" style="background:${c.color || '#2563eb'}"></span>
+                                            <span class="font-bold text-white text-xs break-words">${escapeHtml(c.name)}</span>
+                                        </div>
+                                        <span class="text-[11px] text-emerald-400 font-bold whitespace-nowrap flex-shrink-0">${formatCableLength(c.totalDistance)}</span>
+                                    </div>
+                                    <div class="flex flex-wrap items-center gap-1.5">
+                                        ${directionBadge}
+                                        ${c.powerSource ? `<span class="text-[10px] px-2 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30 font-medium">⚡ ${escapeHtml(c.powerSource)}</span>` : ''}
+                                    </div>
+                                    <div class="flex flex-wrap items-center gap-1.5 pt-1">
+                                        <button onclick="focusCableOnMap('${c.id}')" class="px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-[11px] font-bold flex items-center gap-1">
+                                            <i class="fa-solid fa-eye"></i> Lihat di Peta
+                                        </button>
+                                        ${canWrite ? `
+                                            <button onclick="continueDrawingCable('${c.id}')" class="px-2 py-1 rounded-lg bg-emerald-950/80 hover:bg-emerald-900 text-emerald-300 border border-emerald-700/50 text-[11px] font-semibold flex items-center gap-1">
+                                                <i class="fa-solid fa-plus-circle"></i> Sambung
+                                            </button>
+                                        ` : ''}
+                                    </div>
+                                </div>
+                            `;
+                        }).join('')}
+                    </div>
+                </div>
+            `;
+        }).join('');
+        buildingContainer.innerHTML = buildingCards;
     }
+}
 
+function renderCableListPanel(canWrite) {
     // 3. Sub-Tab Daftar Jalur Kabel FO (Default & Terjelas)
     const cableContainer = document.getElementById('cable-list');
-    const cableBadge = document.getElementById('cable-count-badge');
     const cableFilterPills = document.getElementById('cable-filter-pills');
-    if (cableBadge) cableBadge.innerText = `(${cables.length})`;
 
     if (cableFilterPills) {
-        const distinctSpecs = Array.from(new Set(cables.map(c => c.coreSpec || '24 Core')));
+        const specCounts = {};
+        cables.forEach(c => {
+            const sp = c.coreSpec || '24 Core';
+            specCounts[sp] = (specCounts[sp] || 0) + 1;
+        });
         let cPills = `
             <button onclick="filterCableGroup('ALL')" class="px-2.5 py-1 rounded-full text-[11px] font-semibold transition ${cableFilterSpec === 'ALL' ? 'bg-emerald-600 text-white shadow' : 'bg-slate-900 hover:bg-slate-700 text-slate-300 border border-slate-700'}">
                 Semua (${cables.length})
             </button>
         `;
-        distinctSpecs.forEach(spec => {
-            const cnt = cables.filter(c => (c.coreSpec || '24 Core') === spec).length;
+        Object.keys(specCounts).forEach(spec => {
             const active = cableFilterSpec === spec;
             cPills += `
                 <button onclick="filterCableGroup('${escapeHtml(spec)}')" class="px-2.5 py-1 rounded-full text-[11px] font-semibold transition ${active ? 'bg-emerald-600 text-white shadow' : 'bg-slate-900 hover:bg-slate-700 text-slate-300 border border-slate-700'}">
-                    ${escapeHtml(spec)} (${cnt})
+                    ${escapeHtml(spec)} (${specCounts[spec]})
                 </button>
             `;
         });
@@ -2458,7 +2582,6 @@ function updateUI() {
                     const ptsCount = Array.isArray(c.points) ? c.points.length : 0;
                     return `
                         <div class="bg-slate-900 p-3 rounded-xl border border-slate-700/90 space-y-2 hover:border-slate-600 transition shadow-sm">
-                            <!-- Nama & Kapasitas -->
                             <div class="flex items-start justify-between gap-2">
                                 <div class="flex items-start gap-2 min-w-0 flex-1">
                                     <span class="w-3 h-3 rounded-full mt-0.5 flex-shrink-0 border border-white/30" style="background:${c.color || '#2563eb'}"></span>
@@ -2473,7 +2596,6 @@ function updateUI() {
                                 <span class="px-2 py-0.5 rounded text-[10px] font-bold text-white flex-shrink-0 shadow-sm" style="background:${c.color || '#2563eb'}">${escapeHtml(c.coreSpec || '24 Core')}</span>
                             </div>
 
-                            <!-- Rute Gedung / Info Titik -->
                             ${hasEndpointNames ? `
                                 <div class="bg-slate-950/90 px-2.5 py-1.5 rounded-lg border border-amber-500/25 flex flex-wrap items-center justify-between gap-1.5 text-[11px]">
                                     <div class="flex items-center gap-1.5 text-amber-300 font-semibold">
@@ -2491,7 +2613,6 @@ function updateUI() {
 
                             ${c.description ? `<p class="text-[11px] text-slate-300 bg-slate-800/70 p-2 rounded-lg border border-slate-700/60 leading-relaxed">${escapeHtml(c.description)}</p>` : ''}
 
-                            <!-- Tombol Aksi Berlabel Jelas -->
                             <div class="flex flex-wrap items-center gap-1.5 pt-1 border-t border-slate-800">
                                 <button onclick="focusCableOnMap('${c.id}')" class="px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-[11px] font-bold flex items-center gap-1 shadow-sm transition">
                                     <i class="fa-solid fa-eye"></i> Lihat di Peta
@@ -2523,34 +2644,32 @@ function updateUI() {
             }
         }
     }
+}
 
-    // Quick Cable List pada Tab 1 (Sidebar Input)
-    const quickCountEl = document.getElementById('quick-cable-count');
-    if (quickCountEl) quickCountEl.innerText = `${cables.length} jalur`;
+function renderQuickCableListPanel(canWrite) {
     const quickListEl = document.getElementById('quick-cable-list');
-    if (quickListEl) {
-        if (cables.length === 0) {
-            quickListEl.innerHTML = `<p class="text-slate-500 text-[11px] italic">Belum ada jalur FO.</p>`;
-        } else {
-            quickListEl.innerHTML = cables.map(c => `
-                <div class="bg-slate-900/90 p-2 rounded-lg border border-slate-700/80 flex items-center justify-between gap-2 text-[11px]">
-                    <div class="flex items-center gap-2 min-w-0 flex-1 cursor-pointer" onclick="focusCableOnMap('${c.id}')">
-                        <span class="w-2.5 h-2.5 rounded-full flex-shrink-0" style="background:${c.color || '#2563eb'}"></span>
-                        <div class="min-w-0">
-                            <div class="font-semibold text-white truncate">${escapeHtml(c.name)}</div>
-                            <div class="text-[10px] text-slate-400">${c.totalDistance} m${(c.fromBuilding || c.toBuilding) ? ` • ${escapeHtml(c.fromBuilding || '?')} ➔ ${escapeHtml(c.toBuilding || '?')}` : ''}</div>
-                        </div>
-                    </div>
-                    <div class="flex items-center gap-1 flex-shrink-0">
-                        <button onclick="focusCableOnMap('${c.id}')" title="Lihat di Peta" class="text-blue-400 hover:text-blue-300 p-1"><i class="fa-solid fa-eye"></i></button>
-                        ${canWrite ? `
-                            <button onclick="openEditCableModal('${c.id}')" title="Edit Info" class="text-amber-400 hover:text-amber-300 p-1"><i class="fa-solid fa-pen-to-square"></i></button>
-                            <button onclick="deleteCable('${c.id}')" title="Hapus" class="text-red-400 hover:text-red-300 p-1"><i class="fa-solid fa-trash"></i></button>
-                        ` : ''}
+    if (!quickListEl) return;
+    if (cables.length === 0) {
+        quickListEl.innerHTML = `<p class="text-slate-500 text-[11px] italic">Belum ada jalur FO.</p>`;
+    } else {
+        quickListEl.innerHTML = cables.map(c => `
+            <div class="bg-slate-900/90 p-2 rounded-lg border border-slate-700/80 flex items-center justify-between gap-2 text-[11px]">
+                <div class="flex items-center gap-2 min-w-0 flex-1 cursor-pointer" onclick="focusCableOnMap('${c.id}')">
+                    <span class="w-2.5 h-2.5 rounded-full flex-shrink-0" style="background:${c.color || '#2563eb'}"></span>
+                    <div class="min-w-0">
+                        <div class="font-semibold text-white truncate">${escapeHtml(c.name)}</div>
+                        <div class="text-[10px] text-slate-400">${c.totalDistance} m${(c.fromBuilding || c.toBuilding) ? ` • ${escapeHtml(c.fromBuilding || '?')} ➔ ${escapeHtml(c.toBuilding || '?')}` : ''}</div>
                     </div>
                 </div>
-            `).join('');
-        }
+                <div class="flex items-center gap-1 flex-shrink-0">
+                    <button onclick="focusCableOnMap('${c.id}')" title="Lihat di Peta" class="text-blue-400 hover:text-blue-300 p-1"><i class="fa-solid fa-eye"></i></button>
+                    ${canWrite ? `
+                        <button onclick="openEditCableModal('${c.id}')" title="Edit Info" class="text-amber-400 hover:text-amber-300 p-1"><i class="fa-solid fa-pen-to-square"></i></button>
+                        <button onclick="deleteCable('${c.id}')" title="Hapus" class="text-red-400 hover:text-red-300 p-1"><i class="fa-solid fa-trash"></i></button>
+                    ` : ''}
+                </div>
+            </div>
+        `).join('');
     }
 }
 
@@ -2584,6 +2703,9 @@ function switchTab(tabId) {
     }
     if (typeof updateMobileBottomNavUI === 'function') {
         updateMobileBottomNavUI(tabId);
+    }
+    if (typeof renderPendingDataPanels === 'function') {
+        renderPendingDataPanels();
     }
 }
 
@@ -2904,9 +3026,9 @@ function setNetworkData(newNodes, newCables, newLogs = null, shouldFitBounds = t
     window.cablePolylines = cablePolylines;
     window.cableStreamPolylines = cableStreamPolylines;
 
-    // 3. Render marker & kabel baru
-    nodes.forEach(renderNodeMarker);
-    cables.forEach(renderCablePolyline);
+    // 3. Render marker & kabel baru dalam mode batch (1x reconcile terpusat)
+    nodes.forEach(n => renderNodeMarker(n, { skipReconcile: true }));
+    cables.forEach(c => renderCablePolyline(c, { skipReconcile: true }));
     if (typeof window.applyMapLayerVisibility === 'function') window.applyMapLayerVisibility();
     if (typeof window.renderLayerController === 'function') window.renderLayerController();
     updateUI();
@@ -3024,8 +3146,9 @@ window.setNetworkData = setNetworkData;
             }
             window.nodes = nodes;
             window.cables = cables;
-            nodes.forEach(renderNodeMarker);
-            cables.forEach(renderCablePolyline);
+            nodes.forEach(n => renderNodeMarker(n, { skipReconcile: true }));
+            cables.forEach(c => renderCablePolyline(c, { skipReconcile: true }));
+            if (typeof window.applyMapLayerVisibility === 'function') window.applyMapLayerVisibility();
             updateUI();
             if (nodes.length > 0) {
                 map.setView([nodes[0].lat, nodes[0].lng], 15);
@@ -3055,8 +3178,9 @@ window.setNetworkData = setNetworkData;
                     cables = data.cables || [];
                     window.nodes = nodes;
                     window.cables = cables;
-                    nodes.forEach(renderNodeMarker);
-                    cables.forEach(renderCablePolyline);
+                    nodes.forEach(n => renderNodeMarker(n, { skipReconcile: true }));
+                    cables.forEach(c => renderCablePolyline(c, { skipReconcile: true }));
+                    if (typeof window.applyMapLayerVisibility === 'function') window.applyMapLayerVisibility();
                     localStorage.setItem('fo_mapper_data', JSON.stringify({ nodes, cables }));
                     updateUI();
                     if (nodes.length > 0) map.setView([nodes[0].lat, nodes[0].lng], 15);

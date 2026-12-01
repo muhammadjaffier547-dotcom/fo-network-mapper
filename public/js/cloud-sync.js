@@ -9,6 +9,7 @@ const PRIMARY_SYNC_API = (typeof window !== 'undefined' && window.location && wi
 
 let isCloudSyncInProgress = false;
 let cloudSyncTimer = null;
+let lastSyncCheckTimestamp = 0;
 let lastKnownCloudUpdatedAt = (typeof localStorage !== 'undefined') ? (localStorage.getItem('fo_mapper_updated_at') || null) : null;
 let lastKnownCloudRevision = (typeof localStorage !== 'undefined') ? (parseInt(localStorage.getItem('fo_mapper_cloud_rev') || '0', 10) || 0) : 0;
 
@@ -170,20 +171,54 @@ async function pushDataToCloud(payload, options = {}) {
 }
 
 /**
- * Tarik data terbaru dari Cloud (Auto-Download / Sync)
+ * Tarik data terbaru dari Cloud (Auto-Download / Sync hemat bandwidth dengan ?meta=1)
  */
 async function pullDataFromCloud(isManual = false) {
     if (isCloudSyncInProgress) return;
+    if (!isManual && (Date.now() - lastSyncCheckTimestamp < 2000)) return;
 
     if (typeof currentMode !== 'undefined' && currentMode === 'cable' && typeof activeCablePoints !== 'undefined' && activeCablePoints.length > 0) return;
     if (typeof editingCableId !== 'undefined' && editingCableId) return;
 
     isCloudSyncInProgress = true;
+    lastSyncCheckTimestamp = Date.now();
     if (isManual) renderCloudSyncPill('syncing', 'Memeriksa Cloud...');
+
+    const localUpdatedAt = localStorage.getItem('fo_mapper_updated_at') || '';
+    const currentNodes = (typeof window.nodes !== 'undefined' && Array.isArray(window.nodes)) ? window.nodes : [];
+    const currentCables = (typeof window.cables !== 'undefined' && Array.isArray(window.cables)) ? window.cables : [];
+    const currentLogs = (typeof getActivityLogs === 'function')
+        ? getActivityLogs()
+        : ((typeof window.activityLogs !== 'undefined' && Array.isArray(window.activityLogs)) ? window.activityLogs : []);
+    const localHasData = (currentNodes.length > 0 || currentCables.length > 0);
 
     let cloudData = null;
 
     try {
+        // Optimasi: cek metadata (~120 byte) terlebih dahulu jika data lokal sudah ada, agar tidak mengunduh ratusan KB tiap polling
+        if (!isManual && localHasData) {
+            const metaRes = await fetch(`${PRIMARY_SYNC_API}?type=network&meta=1&_cb=${Date.now()}`, {
+                method: 'GET',
+                cache: 'no-store',
+                credentials: isSyncSameOrigin() ? 'same-origin' : 'omit',
+                headers: { 'Accept': 'application/json' }
+            });
+            if (metaRes.ok) {
+                const meta = await metaRes.json();
+                const metaRev = Number(meta.rev || 0);
+                const isUpToDate = (meta.updatedAt && meta.updatedAt === localUpdatedAt) &&
+                    (metaRev === 0 || metaRev === lastKnownCloudRevision) &&
+                    (meta.nodesCount === currentNodes.length) &&
+                    (meta.cablesCount === currentCables.length) &&
+                    (meta.logsCount === currentLogs.length);
+                if (isUpToDate) {
+                    renderCloudSyncPill('synced', 'Cloud: Tersinkron');
+                    isCloudSyncInProgress = false;
+                    return;
+                }
+            }
+        }
+
         const fetchUrl = `${PRIMARY_SYNC_API}?type=network&_cb=${Date.now()}`;
         const res = await fetch(fetchUrl, {
             method: 'GET',
@@ -212,15 +247,7 @@ async function pullDataFromCloud(isManual = false) {
     }
 
     try {
-        const localUpdatedAt = localStorage.getItem('fo_mapper_updated_at') || '';
-        const currentNodes = (typeof window.nodes !== 'undefined' && Array.isArray(window.nodes)) ? window.nodes : [];
-        const currentCables = (typeof window.cables !== 'undefined' && Array.isArray(window.cables)) ? window.cables : [];
-        const currentLogs = (typeof getActivityLogs === 'function')
-            ? getActivityLogs()
-            : ((typeof window.activityLogs !== 'undefined' && Array.isArray(window.activityLogs)) ? window.activityLogs : []);
-
         const cloudHasData = cloudData && ((cloudData.nodes && cloudData.nodes.length > 0) || (cloudData.cables && cloudData.cables.length > 0));
-        const localHasData = (currentNodes.length > 0 || currentCables.length > 0);
 
         if (!cloudHasData && localHasData) {
             await pushDataToCloud({
@@ -291,14 +318,17 @@ function initCloudSync() {
         if (!document.hidden && navigator.onLine) {
             pullDataFromCloud(false);
         }
-    }, 8000);
+    }, 15000);
 
     window.addEventListener('focus', () => {
         pullDataFromCloud(false);
     });
     document.addEventListener('visibilitychange', () => {
         if (document.visibilityState === 'visible') {
+            document.body.classList.remove('tab-hidden');
             pullDataFromCloud(false);
+        } else {
+            document.body.classList.add('tab-hidden');
         }
     });
     window.addEventListener('online', () => {

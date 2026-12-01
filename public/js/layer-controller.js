@@ -520,7 +520,7 @@ function reconcileNodeMarkerVisibility(node) {
     return shouldShow;
 }
 
-function reconcileCableVisibility(cable) {
+function reconcileCableVisibility(cable, viewportBounds = null) {
     const leafletMap = window.map;
     const polylinesMap = window.cablePolylines || {};
     const streamsMap = window.cableStreamPolylines || {};
@@ -529,7 +529,14 @@ function reconcileCableVisibility(cable) {
     if (!leafletMap || !cable || !poly) return false;
 
     const shouldShow = !!layerControllerState.layers.cables && doesCablePassFilters(cable);
-    const showFlow = shouldShow && !!layerControllerState.layers.cableFlow;
+    let inViewport = true;
+    if (shouldShow && viewportBounds && poly.getBounds) {
+        try {
+            const cb = poly.getBounds();
+            if (cb && cb.isValid()) inViewport = viewportBounds.intersects(cb);
+        } catch (e) {}
+    }
+    const showFlow = shouldShow && !!layerControllerState.layers.cableFlow && inViewport;
 
     if (shouldShow) {
         if (!leafletMap.hasLayer(poly)) poly.addTo(leafletMap);
@@ -550,12 +557,52 @@ function reconcileCableVisibility(cable) {
     return shouldShow;
 }
 
+function reconcileViewportStreams() {
+    const leafletMap = window.map;
+    const polylinesMap = window.cablePolylines || {};
+    const streamsMap = window.cableStreamPolylines || {};
+    const cableList = Array.isArray(window.cables) ? window.cables : [];
+    if (!leafletMap || cableList.length === 0) return;
+
+    let viewportBounds = null;
+    try { viewportBounds = leafletMap.getBounds().pad(0.25); } catch (e) {}
+
+    const baseFlowOn = !!layerControllerState.layers.cables && !!layerControllerState.layers.cableFlow;
+
+    cableList.forEach(cable => {
+        const poly = polylinesMap[cable.id];
+        const streamPoly = streamsMap[cable.id];
+        if (!streamPoly) return;
+
+        if (!baseFlowOn || !poly || !leafletMap.hasLayer(poly)) {
+            if (leafletMap.hasLayer(streamPoly)) leafletMap.removeLayer(streamPoly);
+            return;
+        }
+
+        let inViewport = true;
+        if (viewportBounds && poly.getBounds) {
+            try {
+                const cb = poly.getBounds();
+                if (cb && cb.isValid()) inViewport = viewportBounds.intersects(cb);
+            } catch (e) {}
+        }
+
+        if (inViewport) {
+            if (!leafletMap.hasLayer(streamPoly)) streamPoly.addTo(leafletMap);
+        } else if (leafletMap.hasLayer(streamPoly)) {
+            leafletMap.removeLayer(streamPoly);
+        }
+    });
+}
+
 function applyMapLayerVisibility() {
     const leafletMap = window.map;
     if (!leafletMap) return;
 
     const nodeList = Array.isArray(window.nodes) ? window.nodes : [];
     const cableList = Array.isArray(window.cables) ? window.cables : [];
+    let viewportBounds = null;
+    try { viewportBounds = leafletMap.getBounds().pad(0.25); } catch (e) {}
 
     let visibleNodesCount = 0;
     let visibleCablesCount = 0;
@@ -565,7 +612,7 @@ function applyMapLayerVisibility() {
     });
 
     cableList.forEach(c => {
-        if (reconcileCableVisibility(c)) visibleCablesCount++;
+        if (reconcileCableVisibility(c, viewportBounds)) visibleCablesCount++;
     });
 
     // Titik gangguan OTDR jika aktif
@@ -1140,6 +1187,7 @@ if (typeof window !== 'undefined') {
     window.applyMapLayerVisibility = applyMapLayerVisibility;
     window.reconcileNodeMarkerVisibility = reconcileNodeMarkerVisibility;
     window.reconcileCableVisibility = reconcileCableVisibility;
+    window.reconcileViewportStreams = reconcileViewportStreams;
     window.setSelectedMapObject = setSelectedMapObject;
     window.clearSelectedMapObject = clearSelectedMapObject;
     window.ensureObjectVisibleOnFocus = ensureObjectVisibleOnFocus;
