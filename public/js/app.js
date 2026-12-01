@@ -185,6 +185,7 @@ let activeMobilePanel = 'map'; // 'map' | 'panel'
 let isWorkspaceDrawerOpen = false; // Default tertutup agar peta menjadi area kerja utama (buka via tombol Menu / shortcut)
 let nodeGroupFilter = 'ALL';
 let nodeGroupSearch = '';
+let buildingGroupSearch = '';
 let cableGroupSearch = '';
 let collapsedNodeGroups = {};
 let collapsedCableGroups = {};
@@ -285,9 +286,26 @@ function syncWorkspaceDrawerUI() {
         }
     }
 
+    syncMapTopToolsBounds();
+
     if ((isMobile && activeMobilePanel === 'panel') || (!isMobile && isWorkspaceDrawerOpen)) {
         if (typeof renderPendingDataPanels === 'function') renderPendingDataPanels();
     }
+}
+
+/** Menjaga toolbar cepat & kolom cari gedung di peta tetap berada di area bebas antara Panel Kiri dan Layer Controller. */
+function syncMapTopToolsBounds() {
+    const topToolsBar = document.getElementById('map-top-tools-bar');
+    if (!topToolsBar) return;
+    const isMobile = window.innerWidth < 768;
+    const leftOpen = !isMobile && isWorkspaceDrawerOpen;
+    const lcPanel = document.getElementById('layer-controller-panel');
+    const rightOpen = !isMobile && !!(lcPanel && !lcPanel.classList.contains('hidden'));
+
+    topToolsBar.classList.toggle('left-14', !leftOpen);
+    topToolsBar.classList.toggle('md:left-[428px]', leftOpen);
+    topToolsBar.classList.toggle('right-3', !rightOpen);
+    topToolsBar.classList.toggle('md:right-[372px]', rightOpen);
 }
 
 function toggleWorkspaceDrawer() {
@@ -349,6 +367,35 @@ function updateMobileBottomNavUI(currentTabId = null) {
     if (exportBtn) exportBtn.className = (activeMobilePanel === 'panel' && activeTab === 'tab-export') ? activeCls : idleCls;
 }
 
+let activeFocusBeaconLayer = null;
+let activeFocusBeaconTimer = null;
+
+/** Menampilkan ring animasi sesaat pada titik tujuan agar mudah terlihat di peta satelit. */
+function pulseFocusBeacon(lat, lng) {
+    if (typeof map === 'undefined' || !map || isNaN(lat) || isNaN(lng)) return;
+    if (activeFocusBeaconTimer) clearTimeout(activeFocusBeaconTimer);
+    if (activeFocusBeaconLayer) {
+        try { map.removeLayer(activeFocusBeaconLayer); } catch (e) {}
+        activeFocusBeaconLayer = null;
+    }
+    activeFocusBeaconLayer = L.marker([lat, lng], {
+        interactive: false,
+        keyboard: false,
+        icon: L.divIcon({
+            className: '',
+            html: '<div class="fo-focus-pulse"></div>',
+            iconSize: [52, 52],
+            iconAnchor: [26, 26]
+        })
+    }).addTo(map);
+    activeFocusBeaconTimer = setTimeout(() => {
+        if (activeFocusBeaconLayer && map) {
+            try { map.removeLayer(activeFocusBeaconLayer); } catch (e) {}
+        }
+        activeFocusBeaconLayer = null;
+    }, 2800);
+}
+
 function focusNodeOnMap(nodeId) {
     const node = nodes.find(n => n.id === nodeId);
     if (!node || isNaN(node.lat) || isNaN(node.lng)) return;
@@ -365,6 +412,7 @@ function focusNodeOnMap(nodeId) {
         if (!map) return;
         map.invalidateSize();
         map.setView([node.lat, node.lng], 18, { animate: true });
+        pulseFocusBeacon(node.lat, node.lng);
         const marker = nodeMarkers[node.id];
         if (marker && typeof marker.openPopup === 'function') {
             marker.openPopup();
@@ -456,6 +504,25 @@ function scheduleSearchUpdateUI() {
 function searchNodeGroup(query) {
     nodeGroupSearch = (query || '').toLowerCase().trim();
     scheduleSearchUpdateUI();
+}
+
+function searchBuildingGroup(query) {
+    buildingGroupSearch = (query || '').toLowerCase().trim();
+    scheduleSearchUpdateUI();
+}
+
+function focusFirstMatchingBuilding() {
+    const q = (document.getElementById('building-search-input')?.value || buildingGroupSearch || '').trim();
+    if (!q) return;
+    const matches = findNetworkSearchMatches(q).nodes;
+    if (matches.length > 0) {
+        focusNodeOnMap(matches[0].id);
+        if (typeof showToast === 'function') {
+            showToast(`🏢 Menuju ${matches[0].name}`);
+        }
+    } else if (typeof showToast === 'function') {
+        showToast('Gedung tidak ditemukan di data peta.');
+    }
 }
 
 function searchCableGroup(query) {
@@ -2448,9 +2515,17 @@ function renderBuildingGroupedPanel(canWrite) {
     });
 
     const buildingsWithCables = Array.from(cablesByBuilding.keys());
-    const displayBuildings = showEmptyBuildings
+    const baseBuildings = (buildingGroupSearch || showEmptyBuildings)
         ? Array.from(allBuildingNames)
         : (buildingsWithCables.length > 0 ? buildingsWithCables : Array.from(allBuildingNames));
+    const displayBuildings = buildingGroupSearch
+        ? baseBuildings.filter(bName => {
+            const matchingNode = nodeByName.get(bName);
+            const cableNames = (cablesByBuilding.get(bName) || []).map(c => c.name || '').join(' ');
+            const haystack = `${bName} ${matchingNode?.type || 'Gedung'} ${matchingNode?.note || ''} ${cableNames}`;
+            return matchesAllQueryTokens(haystack, buildingGroupSearch);
+        })
+        : baseBuildings;
 
     if (displayBuildings.length === 0) {
         buildingContainer.innerHTML = `<div class="bg-slate-900/70 p-4 rounded-xl border border-dashed border-slate-700 text-center text-slate-400 text-xs space-y-1">
@@ -2709,10 +2784,297 @@ function switchTab(tabId) {
     }
 }
 
-// --- 8. PENCARIAN LOKASI & EKSPOR ---
-async function searchLocation() {
-    const q = document.getElementById('search-box').value.trim();
+// --- 8. PENCARIAN GEDUNG, JALUR, LOKASI & EKSPOR ---
+const SEARCH_SCOPE_CFG = {
+    map: {
+        wrapId: 'map-building-search-wrap',
+        inputId: 'map-building-search-input',
+        resultsId: 'map-building-search-results',
+        clearBtnId: 'btn-clear-map-search'
+    },
+    sidebar: {
+        wrapId: 'sidebar-search-wrap',
+        inputId: 'search-box',
+        resultsId: 'sidebar-search-results',
+        clearBtnId: null
+    }
+};
+const scopedSearchState = {
+    map: { items: [], activeIdx: -1, lastQuery: '' },
+    sidebar: { items: [], activeIdx: -1, lastQuery: '' }
+};
+
+function matchesAllQueryTokens(haystack, rawQuery) {
+    const tokens = String(rawQuery || '').toLowerCase().trim().split(/\s+/).filter(Boolean);
+    if (tokens.length === 0) return true;
+    const text = String(haystack || '').toLowerCase();
+    return tokens.every(t => text.includes(t));
+}
+
+function findNetworkSearchMatches(rawQuery, limit = 10) {
+    const q = String(rawQuery || '').toLowerCase().trim();
+    const tokens = q.split(/\s+/).filter(Boolean);
+
+    if (tokens.length === 0) {
+        const quickBuildings = nodes
+            .filter(n => !isNaN(n.lat) && !isNaN(n.lng) && (n.type === 'Gedung' || n.type === 'POP'))
+            .slice(0, Math.min(limit, 8));
+        const items = quickBuildings.map(n => ({ kind: 'node', item: n, score: 10 }));
+        return { nodes: quickBuildings, cables: [], items };
+    }
+
+    const scoredNodes = [];
+    nodes.forEach(n => {
+        if (isNaN(n.lat) || isNaN(n.lng)) return;
+        const nameLow = (n.name || '').toLowerCase();
+        const typeLow = (n.type || 'Gedung').toLowerCase();
+        const haystack = `${nameLow} ${typeLow} ${(n.note || '').toLowerCase()} ${(n.description || '').toLowerCase()}`;
+        if (!tokens.every(t => haystack.includes(t))) return;
+
+        let score = (n.type === 'Gedung' || n.type === 'POP') ? 20 : 10;
+        if (nameLow === q) score += 120;
+        else if (nameLow.startsWith(q)) score += 70;
+        else if (tokens.every(t => nameLow.includes(t))) score += 45;
+        else if (tokens.some(t => t !== 'gedung' && nameLow.includes(t))) score += 25;
+        scoredNodes.push({ kind: 'node', item: n, score });
+    });
+
+    const scoredCables = [];
+    cables.forEach(c => {
+        if (!Array.isArray(c.points) || c.points.length < 2) return;
+        const nameLow = (c.name || '').toLowerCase();
+        const haystack = `${nameLow} ${(c.fromBuilding || '').toLowerCase()} ${(c.toBuilding || '').toLowerCase()} ${(c.coreSpec || '').toLowerCase()} ${(c.description || '').toLowerCase()}`;
+        if (!tokens.every(t => haystack.includes(t))) return;
+
+        let score = 5;
+        if (nameLow === q) score += 90;
+        else if (nameLow.startsWith(q)) score += 50;
+        else if (nameLow.includes(q)) score += 25;
+        scoredCables.push({ kind: 'cable', item: c, score });
+    });
+
+    scoredNodes.sort((a, b) => b.score - a.score || (a.item.name || '').localeCompare(b.item.name || ''));
+    scoredCables.sort((a, b) => b.score - a.score || (a.item.name || '').localeCompare(b.item.name || ''));
+
+    const combined = [...scoredNodes, ...scoredCables]
+        .sort((a, b) => b.score - a.score)
+        .slice(0, limit);
+
+    return {
+        nodes: scoredNodes.map(x => x.item),
+        cables: scoredCables.map(x => x.item),
+        items: combined
+    };
+}
+
+function renderScopedSearchResults(scope, query) {
+    const cfg = SEARCH_SCOPE_CFG[scope];
+    if (!cfg) return;
+    const listEl = document.getElementById(cfg.resultsId);
+    const clearBtn = cfg.clearBtnId ? document.getElementById(cfg.clearBtnId) : null;
+    const trimmed = String(query || '').trim();
+
+    if (clearBtn) {
+        clearBtn.classList.toggle('hidden', trimmed.length === 0);
+    }
+    if (!listEl) return;
+
+    const { items } = findNetworkSearchMatches(trimmed, 10);
+    scopedSearchState[scope].items = items;
+    scopedSearchState[scope].lastQuery = trimmed;
+    scopedSearchState[scope].activeIdx = items.length > 0 && trimmed.length > 0 ? 0 : -1;
+
+    if (items.length === 0 && trimmed.length === 0) {
+        listEl.classList.add('hidden');
+        listEl.innerHTML = '';
+        return;
+    }
+
+    const headerLabel = trimmed.length === 0
+        ? `<div class="px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-400 bg-slate-900/90 border-b border-slate-800">Daftar Cepat Gedung</div>`
+        : `<div class="px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-400 bg-slate-900/90 border-b border-slate-800 flex items-center justify-between"><span>Hasil Pencarian (${items.length})</span><span class="text-[9px] text-slate-500">Enter: langsung ke peta</span></div>`;
+
+    const rowsHtml = items.map((entry, idx) => {
+        const isActive = idx === scopedSearchState[scope].activeIdx;
+        const activeCls = isActive ? 'bg-blue-600/25 border-l-2 border-blue-400' : 'hover:bg-slate-800/90 border-l-2 border-transparent';
+        if (entry.kind === 'node') {
+            const n = entry.item;
+            const style = nodeStyleMap[n.type] || { bg: '#0284c7', icon: 'fa-building' };
+            return `
+                <button type="button" data-search-idx="${idx}" onclick="selectSearchMatch('node', '${n.id}', '${scope}')" class="w-full text-left px-3 py-2 flex items-center justify-between gap-2 border-b border-slate-800/70 transition ${activeCls}">
+                    <div class="flex items-center gap-2.5 min-w-0">
+                        <span class="w-6 h-6 rounded-lg flex items-center justify-center text-white text-[11px] flex-shrink-0 shadow-sm" style="background:${style.bg}">
+                            <i class="fa-solid ${style.icon}"></i>
+                        </span>
+                        <div class="min-w-0">
+                            <div class="text-xs font-bold text-white truncate">${escapeHtml(n.name)}</div>
+                            <div class="text-[10px] text-slate-400 truncate">${escapeHtml(n.type)}${n.note && n.note !== '-' ? ' • ' + escapeHtml(n.note) : ''}</div>
+                        </div>
+                    </div>
+                    <span class="text-[10px] font-semibold text-blue-400 flex-shrink-0 flex items-center gap-1">
+                        Ke Lokasi <i class="fa-solid fa-arrow-right text-[9px]"></i>
+                    </span>
+                </button>
+            `;
+        }
+        const c = entry.item;
+        const routeInfo = (c.fromBuilding || c.toBuilding) ? `${c.fromBuilding || 'Awal'} ➔ ${c.toBuilding || 'Akhir'}` : formatCableLength(c.totalDistance);
+        return `
+            <button type="button" data-search-idx="${idx}" onclick="selectSearchMatch('cable', '${c.id}', '${scope}')" class="w-full text-left px-3 py-2 flex items-center justify-between gap-2 border-b border-slate-800/70 transition ${activeCls}">
+                <div class="flex items-center gap-2.5 min-w-0">
+                    <span class="w-6 h-6 rounded-lg flex items-center justify-center text-white text-[11px] flex-shrink-0 border border-white/20" style="background:${c.color || '#2563eb'}">
+                        <i class="fa-solid fa-route"></i>
+                    </span>
+                    <div class="min-w-0">
+                        <div class="text-xs font-bold text-white truncate">${escapeHtml(c.name)}</div>
+                        <div class="text-[10px] text-slate-400 truncate">${escapeHtml(c.coreSpec || '24 Core')} • ${escapeHtml(routeInfo)}</div>
+                    </div>
+                </div>
+                <span class="text-[10px] font-semibold text-emerald-400 flex-shrink-0 flex items-center gap-1">
+                    Lihat Jalur <i class="fa-solid fa-arrow-right text-[9px]"></i>
+                </span>
+            </button>
+        `;
+    }).join('');
+
+    const emptyNotice = items.length === 0
+        ? `<div class="px-3 py-2.5 text-[11px] text-slate-400">Tidak ada gedung/jalur bernama "<b>${escapeHtml(trimmed)}</b>".</div>`
+        : '';
+
+    const geocodeFallbackBtn = trimmed.length >= 2
+        ? `<button type="button" onclick="searchLocation(null, '${scope}', true)" class="w-full text-left px-3 py-2 bg-slate-900/95 hover:bg-slate-800 text-[11px] text-sky-300 font-semibold flex items-center justify-between gap-2 transition">
+                <span><i class="fa-solid fa-map-pin mr-1.5 text-sky-400"></i>Cari nama daerah/jalan: "${escapeHtml(trimmed)}"</span>
+                <i class="fa-solid fa-earth-asia text-[10px] text-slate-400"></i>
+           </button>`
+        : '';
+
+    listEl.innerHTML = headerLabel + rowsHtml + emptyNotice + geocodeFallbackBtn;
+    listEl.classList.remove('hidden');
+}
+
+function closeScopedSearchDropdown(scope) {
+    const cfg = SEARCH_SCOPE_CFG[scope];
+    if (!cfg) return;
+    const listEl = document.getElementById(cfg.resultsId);
+    if (listEl) listEl.classList.add('hidden');
+    if (scopedSearchState[scope]) {
+        scopedSearchState[scope].activeIdx = -1;
+        scopedSearchState[scope].items = [];
+    }
+}
+
+function onScopedSearchInput(scope, val) {
+    renderScopedSearchResults(scope, val);
+}
+
+function onScopedSearchFocus(scope) {
+    const cfg = SEARCH_SCOPE_CFG[scope];
+    const val = cfg ? (document.getElementById(cfg.inputId)?.value || '') : '';
+    renderScopedSearchResults(scope, val);
+}
+
+function clearScopedSearch(scope) {
+    const cfg = SEARCH_SCOPE_CFG[scope];
+    if (!cfg) return;
+    const input = document.getElementById(cfg.inputId);
+    if (input) {
+        input.value = '';
+        input.focus();
+    }
+    renderScopedSearchResults(scope, '');
+}
+
+function selectSearchMatch(kind, id, scope) {
+    const cfg = SEARCH_SCOPE_CFG[scope];
+    const input = cfg ? document.getElementById(cfg.inputId) : null;
+    if (kind === 'node') {
+        const n = nodes.find(x => x.id === id);
+        if (input && n) input.value = n.name;
+        closeScopedSearchDropdown(scope);
+        focusNodeOnMap(id);
+        if (n && typeof showToast === 'function') showToast(`🏢 Menuju ${n.name}`);
+    } else if (kind === 'cable') {
+        const c = cables.find(x => x.id === id);
+        if (input && c) input.value = c.name;
+        closeScopedSearchDropdown(scope);
+        focusCableOnMap(id);
+        if (c && typeof showToast === 'function') showToast(`🧵 Menuju jalur ${c.name}`);
+    }
+    const clearBtn = cfg?.clearBtnId ? document.getElementById(cfg.clearBtnId) : null;
+    if (clearBtn && input) clearBtn.classList.toggle('hidden', !input.value.trim());
+}
+
+function handleScopedSearchKeydown(event, scope) {
+    const state = scopedSearchState[scope];
+    const cfg = SEARCH_SCOPE_CFG[scope];
+    if (!state || !cfg) return;
+
+    if (event.key === 'Escape') {
+        closeScopedSearchDropdown(scope);
+        return;
+    }
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+        if (state.items.length === 0) return;
+        event.preventDefault();
+        const delta = event.key === 'ArrowDown' ? 1 : -1;
+        state.activeIdx = (state.activeIdx + delta + state.items.length) % state.items.length;
+        const listEl = document.getElementById(cfg.resultsId);
+        if (listEl) {
+            listEl.querySelectorAll('[data-search-idx]').forEach(btn => {
+                const idx = Number(btn.getAttribute('data-search-idx'));
+                btn.classList.toggle('bg-blue-600/25', idx === state.activeIdx);
+                btn.classList.toggle('border-blue-400', idx === state.activeIdx);
+                btn.classList.toggle('border-transparent', idx !== state.activeIdx);
+                if (idx === state.activeIdx) btn.scrollIntoView({ block: 'nearest' });
+            });
+        }
+        return;
+    }
+    if (event.key === 'Enter') {
+        event.preventDefault();
+        submitScopedSearch(scope);
+    }
+}
+
+function submitScopedSearch(scope = 'map') {
+    const cfg = SEARCH_SCOPE_CFG[scope];
+    const input = cfg ? document.getElementById(cfg.inputId) : null;
+    const listEl = cfg ? document.getElementById(cfg.resultsId) : null;
+    const rawQ = (input?.value || '').trim();
+    if (!rawQ) {
+        onScopedSearchFocus(scope);
+        return;
+    }
+    const state = scopedSearchState[scope];
+    const isDropOpen = !!(listEl && !listEl.classList.contains('hidden'));
+    if (isDropOpen && state && state.lastQuery === rawQ && state.activeIdx >= 0 && state.items[state.activeIdx]) {
+        const picked = state.items[state.activeIdx];
+        selectSearchMatch(picked.kind, picked.item.id, scope);
+        return;
+    }
+    const { items } = findNetworkSearchMatches(rawQ, 5);
+    if (items.length > 0) {
+        selectSearchMatch(items[0].kind, items[0].item.id, scope);
+        return;
+    }
+    searchLocation(rawQ, scope);
+}
+
+async function searchLocation(explicitQuery = null, scope = 'sidebar', forceGeocode = false) {
+    const cfg = SEARCH_SCOPE_CFG[scope] || SEARCH_SCOPE_CFG.sidebar;
+    const q = String(explicitQuery !== null ? explicitQuery : (document.getElementById(cfg.inputId)?.value || document.getElementById('search-box')?.value || '')).trim();
     if (!q) return;
+
+    // Jika ada gedung/titik/jalur yang cocok di peta, utamakan langsung ke lokasi tersebut
+    if (!forceGeocode && explicitQuery === null) {
+        const local = findNetworkSearchMatches(q, 5);
+        if (local.items.length > 0) {
+            selectSearchMatch(local.items[0].kind, local.items[0].item.id, scope);
+            return;
+        }
+    }
+
+    closeScopedSearchDropdown(scope);
     try {
         const res = await fetch(`https://nominatim.openstreetmap.org/search?format=json&countrycodes=id&q=${encodeURIComponent(q)}`);
         const data = await res.json();
@@ -2732,7 +3094,7 @@ async function searchLocation() {
                 showToast(`📍 Lokasi ditemukan: ${data[0].display_name.split(',')[0]}`);
             }
         } else {
-            alert('Lokasi tidak ditemukan.');
+            alert('Gedung atau lokasi tidak ditemukan.');
         }
     } catch (e) {
         alert('Gagal mencari lokasi. Pastikan koneksi internet aktif.');
@@ -3081,6 +3443,7 @@ window.setNetworkData = setNetworkData;
     window.openWorkspaceDrawer = openWorkspaceDrawer;
     window.closeWorkspaceDrawer = closeWorkspaceDrawer;
     window.syncWorkspaceDrawerUI = syncWorkspaceDrawerUI;
+    window.syncMapTopToolsBounds = syncMapTopToolsBounds;
     window.renderNodeMarker = renderNodeMarker;
     window.renderCablePolyline = renderCablePolyline;
     window.getNodePopupHtml = getNodePopupHtml;
@@ -3100,6 +3463,24 @@ window.setNetworkData = setNetworkData;
     window.toggleShowEmptyBuildings = toggleShowEmptyBuildings;
     window.filterCableGroup = filterCableGroup;
     window.updateMobileBottomNavUI = updateMobileBottomNavUI;
+    window.searchBuildingGroup = searchBuildingGroup;
+    window.focusFirstMatchingBuilding = focusFirstMatchingBuilding;
+    window.onScopedSearchInput = onScopedSearchInput;
+    window.onScopedSearchFocus = onScopedSearchFocus;
+    window.handleScopedSearchKeydown = handleScopedSearchKeydown;
+    window.submitScopedSearch = submitScopedSearch;
+    window.clearScopedSearch = clearScopedSearch;
+    window.selectSearchMatch = selectSearchMatch;
+    window.searchLocation = searchLocation;
+
+    document.addEventListener('mousedown', (ev) => {
+        Object.keys(SEARCH_SCOPE_CFG).forEach(scope => {
+            const wrap = document.getElementById(SEARCH_SCOPE_CFG[scope].wrapId);
+            if (wrap && !wrap.contains(ev.target)) {
+                closeScopedSearchDropdown(scope);
+            }
+        });
+    });
 
     if (typeof updateQuickNodeTypeUI === 'function') {
         updateQuickNodeTypeUI();
@@ -3124,6 +3505,7 @@ window.setNetworkData = setNetworkData;
     if (typeof window.initLayerController === 'function') {
         window.initLayerController();
     }
+    syncMapTopToolsBounds();
 
     // Inisialisasi Auth & terapkan hak akses UI sebelum render data awal
     if (typeof initAuth === 'function') {

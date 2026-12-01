@@ -449,6 +449,10 @@
 
                 <!-- SUB-TAB 3: REKAP JALUR PER GEDUNG & POWER -->
                 <div id="data-subtab-buildings" class="hidden space-y-2.5">
+                    <div class="relative">
+                        <input type="text" id="building-search-input" placeholder="Cari nama gedung (mis. AIA, Sentral)..." oninput="searchBuildingGroup(this.value)" onkeydown="if(event.key==='Enter'){ event.preventDefault(); focusFirstMatchingBuilding(); }" class="w-full bg-slate-900 border border-slate-700 rounded-xl pl-8 pr-3 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-amber-500">
+                        <i class="fa-solid fa-magnifying-glass absolute left-3 top-2.5 text-xs text-slate-500"></i>
+                    </div>
                     <div class="flex items-center justify-between gap-2 bg-slate-900/80 p-2 rounded-xl border border-slate-700/80">
                         <span class="text-[11px] text-slate-300 leading-tight">Koneksi kabel masuk &amp; keluar tiap gedung:</span>
                         <button type="button" id="btn-toggle-empty-buildings" onclick="toggleShowEmptyBuildings()" class="px-2 py-1 rounded-lg text-[10px] font-semibold bg-slate-800 hover:bg-slate-700 text-amber-300 border border-slate-700 whitespace-nowrap">
@@ -551,11 +555,12 @@
 
         </div>
 
-        <!-- Footer Search Location -->
-        <div class="p-3 bg-slate-900 border-t border-slate-700">
+        <!-- Footer Search Building & Location -->
+        <div id="sidebar-search-wrap" class="p-3 bg-slate-900 border-t border-slate-700 relative">
+            <div id="sidebar-search-results" class="hidden absolute bottom-full left-3 right-3 mb-1.5 bg-[#0d1422]/95 backdrop-blur-md border border-slate-700/90 rounded-xl shadow-2xl overflow-hidden max-h-60 overflow-y-auto z-[970]"></div>
             <div class="flex gap-1.5">
-                <input id="search-box" type="text" placeholder="Cari nama daerah / jalan..." onkeydown="if(event.key==='Enter') searchLocation()" class="flex-1 bg-slate-800 border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-white focus:outline-none focus:border-blue-500">
-                <button onclick="searchLocation()" class="bg-slate-700 hover:bg-slate-600 px-3 py-1.5 rounded-lg text-xs text-white">
+                <input id="search-box" type="text" autocomplete="off" placeholder="Cari gedung, jalur FO, atau daerah..." oninput="onScopedSearchInput('sidebar', this.value)" onfocus="onScopedSearchFocus('sidebar')" onkeydown="handleScopedSearchKeydown(event, 'sidebar')" class="flex-1 bg-slate-800 border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-white focus:outline-none focus:border-blue-500">
+                <button type="button" onclick="submitScopedSearch('sidebar')" title="Cari gedung / lokasi" class="bg-blue-600 hover:bg-blue-500 px-3 py-1.5 rounded-lg text-xs text-white transition">
                     <i class="fa-solid fa-magnifying-glass"></i>
                 </button>
             </div>
@@ -564,20 +569,35 @@
 
     <!-- Map Container -->
     <div id="map-panel" class="flex flex-1 relative min-h-0 h-full overflow-hidden">
-        <!-- Floating Map Quick GIS Tools (Posisi kiri setelah tombol Zoom, bebas dari Layer Controller kanan) -->
-        <div class="absolute top-2.5 left-14 right-3 z-[400] flex flex-wrap items-center justify-start gap-1.5 sm:gap-2 pointer-events-none">
-            <button id="btn-toggle-snap-node" onclick="toggleSnapToNode()" title="Auto-Snap: Otomatis sambungkan kabel jika dekat titik gedung (radius 45m)" class="pointer-events-auto px-2 sm:px-2.5 py-1.5 rounded-xl text-[11px] sm:text-xs font-semibold bg-emerald-600 text-white border border-emerald-500 shadow-lg flex items-center gap-1 transition">
-                <i class="fa-solid fa-magnet text-emerald-200"></i> <span class="hidden sm:inline">Snap: <b>ON</b></span><span class="sm:hidden font-bold">Snap</span>
-            </button>
-            <button id="btn-toggle-cable-flow" onclick="toggleCableFlowEffect()" title="Aktifkan / nonaktifkan efek animasi aliran cahaya kabel FO" class="pointer-events-auto px-2 sm:px-2.5 py-1.5 rounded-xl text-[11px] sm:text-xs font-semibold bg-cyan-600 text-white border border-cyan-400 shadow-lg flex items-center gap-1 transition">
-                <i class="fa-solid fa-bolt text-yellow-300"></i> <span class="hidden sm:inline">Aliran: <b>ON</b></span><span class="sm:hidden font-bold">Aliran</span>
-            </button>
-            <button id="btn-toggle-snap-road" onclick="toggleSnapToRoad()" title="Otomatis tarik garis kabel mengikuti jalan raya (OSRM)" class="pointer-events-auto px-2 sm:px-2.5 py-1.5 rounded-xl text-[11px] sm:text-xs font-semibold bg-slate-800/90 hover:bg-slate-700 text-slate-200 border border-slate-700/80 shadow-lg backdrop-blur flex items-center gap-1 transition">
-                <i class="fa-solid fa-road text-amber-400"></i> <span class="hidden sm:inline">Jalan: <b>OFF</b></span><span class="sm:hidden font-bold">Jalan</span>
-            </button>
-            <button id="btn-gps-my-location" onclick="getUserLocation(true)" title="Deteksi posisi GPS saya saat ini" class="pointer-events-auto w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-slate-800/90 hover:bg-slate-700 text-slate-200 border border-slate-700/80 shadow-lg backdrop-blur flex items-center justify-center text-sm transition">
-                <i class="fa-solid fa-location-crosshairs text-blue-400"></i>
-            </button>
+        <!-- Floating Map Quick GIS Tools & Instant Building Search -->
+        <div id="map-top-tools-bar" class="absolute top-2.5 left-14 right-3 z-[920] flex flex-wrap items-start justify-start gap-1.5 sm:gap-2 pointer-events-none transition-all duration-150">
+            <div class="flex flex-wrap items-center gap-1.5 sm:gap-2 pointer-events-none">
+                <button id="btn-toggle-snap-node" onclick="toggleSnapToNode()" title="Auto-Snap: Otomatis sambungkan kabel jika dekat titik gedung (radius 45m)" class="pointer-events-auto px-2 sm:px-2.5 py-1.5 rounded-xl text-[11px] sm:text-xs font-semibold bg-emerald-600 text-white border border-emerald-500 shadow-lg flex items-center gap-1 transition">
+                    <i class="fa-solid fa-magnet text-emerald-200"></i> <span class="hidden sm:inline">Snap: <b>ON</b></span><span class="sm:hidden font-bold">Snap</span>
+                </button>
+                <button id="btn-toggle-cable-flow" onclick="toggleCableFlowEffect()" title="Aktifkan / nonaktifkan efek animasi aliran cahaya kabel FO" class="pointer-events-auto px-2 sm:px-2.5 py-1.5 rounded-xl text-[11px] sm:text-xs font-semibold bg-cyan-600 text-white border border-cyan-400 shadow-lg flex items-center gap-1 transition">
+                    <i class="fa-solid fa-bolt text-yellow-300"></i> <span class="hidden sm:inline">Aliran: <b>ON</b></span><span class="sm:hidden font-bold">Aliran</span>
+                </button>
+                <button id="btn-toggle-snap-road" onclick="toggleSnapToRoad()" title="Otomatis tarik garis kabel mengikuti jalan raya (OSRM)" class="pointer-events-auto px-2 sm:px-2.5 py-1.5 rounded-xl text-[11px] sm:text-xs font-semibold bg-slate-800/90 hover:bg-slate-700 text-slate-200 border border-slate-700/80 shadow-lg backdrop-blur flex items-center gap-1 transition">
+                    <i class="fa-solid fa-road text-amber-400"></i> <span class="hidden sm:inline">Jalan: <b>OFF</b></span><span class="sm:hidden font-bold">Jalan</span>
+                </button>
+                <button id="btn-gps-my-location" onclick="getUserLocation(true)" title="Deteksi posisi GPS saya saat ini" class="pointer-events-auto w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-slate-800/90 hover:bg-slate-700 text-slate-200 border border-slate-700/80 shadow-lg backdrop-blur flex items-center justify-center text-sm transition">
+                    <i class="fa-solid fa-location-crosshairs text-blue-400"></i>
+                </button>
+            </div>
+            <div id="map-building-search-wrap" class="pointer-events-auto relative w-full sm:w-[270px] md:w-[285px] max-w-[330px]">
+                <div class="relative flex items-center bg-slate-900/95 backdrop-blur-md border border-slate-700/90 focus-within:border-blue-500 rounded-xl shadow-lg transition">
+                    <i class="fa-solid fa-magnifying-glass absolute left-2.5 text-xs text-blue-400 pointer-events-none"></i>
+                    <input id="map-building-search-input" type="text" autocomplete="off" placeholder="Cari gedung / titik / jalur (mis. AIA)..." oninput="onScopedSearchInput('map', this.value)" onfocus="onScopedSearchFocus('map')" onkeydown="handleScopedSearchKeydown(event, 'map')" class="w-full bg-transparent pl-8 pr-14 py-1.5 text-xs text-white placeholder-slate-400 focus:outline-none">
+                    <button type="button" id="btn-clear-map-search" onclick="clearScopedSearch('map')" title="Bersihkan pencarian" class="hidden absolute right-8 w-5 h-5 rounded text-slate-400 hover:text-white flex items-center justify-center text-[11px]">
+                        <i class="fa-solid fa-xmark"></i>
+                    </button>
+                    <button type="button" onclick="submitScopedSearch('map')" title="Langsung ke gedung / lokasi" class="absolute right-1 w-6 h-6 rounded-lg bg-blue-600 hover:bg-blue-500 text-white flex items-center justify-center text-[11px] transition shadow">
+                        <i class="fa-solid fa-location-arrow"></i>
+                    </button>
+                </div>
+                <div id="map-building-search-results" class="hidden absolute top-full left-0 right-0 mt-1.5 bg-[#0d1422]/95 backdrop-blur-md border border-slate-700/90 rounded-xl shadow-2xl overflow-hidden max-h-72 overflow-y-auto z-[970]"></div>
+            </div>
         </div>
 
         <!-- Backdrop Layer Controller Khusus Mobile -->

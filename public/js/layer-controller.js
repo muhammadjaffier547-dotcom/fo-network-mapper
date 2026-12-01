@@ -194,6 +194,9 @@ function syncLayerControllerPanelVisibility() {
     const activeCount = getActiveOverlayLayersList().length;
     const badgeEl = document.getElementById('lc-open-btn-badge');
     if (badgeEl) badgeEl.textContent = activeCount;
+    if (typeof window.syncMapTopToolsBounds === 'function') {
+        window.syncMapTopToolsBounds();
+    }
 }
 
 function switchLayerControllerTab(tabName) {
