@@ -68,7 +68,7 @@ function getAuthApiBase() {
     if (typeof window !== 'undefined' && window.location && window.location.origin && window.location.origin.startsWith('http')) {
         return '';
     }
-    return 'https://fo-network-mapper.vercel.app';
+    return 'https://fo-network-jaffier-mapper.vercel.app';
 }
 
 function buildAuthFetchOptions(method = 'GET', bodyObj = null) {

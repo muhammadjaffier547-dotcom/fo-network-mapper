@@ -5,7 +5,7 @@
 
 const PRIMARY_SYNC_API = (typeof window !== 'undefined' && window.location && window.location.origin && window.location.origin.startsWith('http') && !window.location.origin.includes('localhost') && !window.location.origin.includes('127.0.0.1'))
     ? `${window.location.origin}/api/sync`
-    : 'https://fo-network-mapper.vercel.app/api/sync';
+    : 'https://fo-network-jaffier-mapper.vercel.app/api/sync';
 
 let isCloudSyncInProgress = false;
 let cloudSyncTimer = null;

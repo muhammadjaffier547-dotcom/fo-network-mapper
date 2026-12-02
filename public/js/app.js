@@ -2132,7 +2132,7 @@ async function uploadPhotosAndSave(photosToUpload, targetObj, targetType) {
 
     const UPLOAD_API = (typeof window !== 'undefined' && window.location && window.location.origin && window.location.origin.startsWith('http') && !window.location.origin.includes('localhost') && !window.location.origin.includes('127.0.0.1'))
         ? `${window.location.origin}/api/upload`
-        : 'https://fo-network-mapper.vercel.app/api/upload';
+        : 'https://fo-network-jaffier-mapper.vercel.app/api/upload';
     const isSameOriginUpload = (typeof window !== 'undefined' && window.location && window.location.origin) ? UPLOAD_API.startsWith(window.location.origin) : false;
 
     if (typeof showToast === 'function') {
